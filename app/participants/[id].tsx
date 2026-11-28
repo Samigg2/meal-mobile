@@ -14,6 +14,8 @@ import {
 import { getParticipantDetail, REPAYABLE } from "@/lib/data";
 import { initialsOf } from "@/lib/user";
 import { useAuth } from "@/lib/auth";
+import { formatEthiopian } from "@/lib/ethiopian-calendar";
+import { useLookupOptions } from "@/lib/reference";
 import {
   Button,
   Card,
@@ -23,6 +25,7 @@ import {
   Text,
 } from "@/components/ui";
 import { DocumentPhotos } from "@/components/document-photos";
+import { YouthInWorkCard } from "@/components/youth-in-work-card";
 import { colors, spacing, topics } from "@/theme";
 
 const capital = (s?: string | null) =>
@@ -32,6 +35,7 @@ export default function ParticipantDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { can } = useAuth();
+  const educationLevels = useLookupOptions("participants.education_level");
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
     queryKey: ["participant-detail", id],
     queryFn: () => getParticipantDetail(id),
@@ -65,6 +69,13 @@ export default function ParticipantDetail() {
   };
   const female = participant.sex === "female";
   const t = female ? topics.female : topics.participants;
+  // F01-17 (backend 0138): the level's label; "Other: …" for Other; an old code reads as itself.
+  const educationOther = (participant as { education_level_other?: string | null }).education_level_other;
+  const educationLabel =
+    participant.education_level === "other" && educationOther
+      ? `Other: ${educationOther}`
+      : (educationLevels.find((o) => o.value === participant.education_level)?.label ??
+        capital(participant.education_level));
   const location = [
     participant.kebele,
     participant.woreda,
@@ -108,7 +119,12 @@ export default function ParticipantDetail() {
           ) : null}
           {participant.disability ? (
             <StatusPill
-              label={participant.disability_type ?? "Disability"}
+              label={
+                // Several impairments since F01 (0114); older records hold one code.
+                (Array.isArray(participant.disability_type)
+                  ? participant.disability_type.join(", ")
+                  : participant.disability_type) || "Disability"
+              }
               tone="violet"
             />
           ) : null}
@@ -165,9 +181,17 @@ export default function ParticipantDetail() {
       <Card style={styles.card}>
         <Text style={styles.sectionTitle}>Details</Text>
         <Row label="Sex" value={capital(participant.sex)} />
-        <Row label="Date of birth" value={participant.date_of_birth} />
+        {/* F01-6 (backend 0138): the Ethiopian date first, the stored Gregorian one beside it. */}
+        <Row
+          label="Date of birth"
+          value={
+            participant.date_of_birth
+              ? `${formatEthiopian(participant.date_of_birth)} (${participant.date_of_birth.slice(0, 10)})`
+              : null
+          }
+        />
         <Row label="Phone" value={participant.phone} />
-        <Row label="Education" value={capital(participant.education_level)} />
+        <Row label="Education" value={educationLabel} />
         <Row label="Location" value={location} last />
       </Card>
 
@@ -338,6 +362,34 @@ export default function ParticipantDetail() {
             />
           ) : null}
         </Card>
+      ) : null}
+
+      {/* DMIS F03: services recorded in the field; the list and bulk entry are on the web. */}
+      {can("training", "write") && !pending && !data.fromCopy ? (
+        <Card style={styles.card}>
+          <Text style={styles.sectionTitle}>Work-enabling services</Text>
+          <Text style={styles.meta}>Record a service this person received (training, finance, digital, E-YSLA…).</Text>
+          <Button
+            title="Record a service"
+            icon={Plus}
+            variant="outline"
+            onPress={() =>
+              router.push({
+                pathname: "/outreach/new",
+                params: { ...who, preference: participant.employment_preference ?? "" },
+              })
+            }
+          />
+        </Card>
+      ) : null}
+
+      {can("employment") ? (
+        <YouthInWorkCard
+          participantId={participant.id}
+          participantName={participant.full_name}
+          canWrite={can("employment", "write") && !pending}
+          online={!data.fromCopy}
+        />
       ) : null}
 
       {can("finance") ? (

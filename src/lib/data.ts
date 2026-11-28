@@ -134,10 +134,84 @@ export const enterprisesCopy = listCopy<EnterpriseRow>("enterprises", listEnterp
 export const getEnterprise = (id: string) =>
   cachedFetch(`enterprise:${id}`, () => api.get<EnterpriseRow>(`/enterprises/${id}`), { secret: true });
 
-export type PerformanceVisit = EnterprisePerformanceRow & {
-  verified_by_name: string | null;
-  created_by_name: string | null;
-};
+/**
+ * DMIS F02B, Enterprise follow-up (backend migration 0121): what a visit
+ * gained. Written out here until types.ts is regenerated.
+ */
+export interface FollowUpFields {
+  enterprise_status: string | null;
+  status_reason: string | null;
+  registration_status: string | null;
+  enterprise_size: string | null;
+  improved_business_plan: boolean | null;
+  rayee_pathway: string | null;
+  employment_profile: string | null;
+  value_chains: string[] | null;
+  sub_business_types: string[] | null;
+  value_chain_functions: string[] | null;
+  additional_initial_package: boolean | null;
+  own_contribution: boolean | null;
+  own_contribution_amount: number | null;
+  loan_received: boolean | null;
+  loan_amount: number | null;
+  grant_received: boolean | null;
+  grant_amount: number | null;
+  production_cycles: number | null;
+  sales_volume: number | null;
+  leadership_changed: boolean | null;
+  youth_led: boolean | null;
+  pwd_led: boolean | null;
+  idp_led: boolean | null;
+  returnee_led: boolean | null;
+  lead_participant_id: string | null;
+  contact_participant_id: string | null;
+  contact_role: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  youth_employees_disability: number;
+  intervention_types: string[] | null;
+  intervention_other: string | null;
+  market_expansion_type: string | null;
+  market_expansion_other: string | null;
+  market_expansion_how: string | null;
+}
+
+export type PerformanceVisit = EnterprisePerformanceRow &
+  Partial<FollowUpFields> & {
+    verified_by_name: string | null;
+    created_by_name: string | null;
+    /** The F02B lead's and contact's names, and the lead's age at the period's end. */
+    lead_name?: string | null;
+    lead_age?: number | null;
+    contact_name?: string | null;
+  };
+
+/** What a new F02B visit starts from: the latest visit, else the enterprise's F02A registration. */
+export interface FollowUpPrefill {
+  source: "follow_up" | "registration";
+  period_label: string | null;
+  values: Partial<FollowUpFields> & {
+    employees_male?: number | null;
+    employees_female?: number | null;
+    employees_disability?: number | null;
+    youth_employees_male?: number | null;
+    youth_employees_female?: number | null;
+    markets_count?: number | null;
+    products_count?: number | null;
+    main_markets?: string | null;
+    lead_name?: string | null;
+    lead_age?: number | null;
+    contact_name?: string | null;
+  };
+}
+
+/** Kept on the phone once opened, so a visit filled offline still starts from the last one. */
+export const getFollowUpPrefill = (id: string) =>
+  cachedFetch(
+    `enterprise-follow-up-prefill:${id}`,
+    async () => (await api.get<{ prefill?: FollowUpPrefill }>(`/enterprises/${id}/performance`)).prefill ?? null,
+    { secret: true },
+  );
 
 /** An enterprise's visits (performance records), newest first, as the web's Performance panel shows them. */
 export const getEnterprisePerformance = (id: string) =>
@@ -224,6 +298,8 @@ export const listTrainingPage = (q: PageQuery) => api.get<Page<TrainingEventRow>
 export interface ParticipantInput {
   participant_id?: string;
   full_name: string;
+  /** Self-declared nationality, as on the Fayida ID. */
+  nationality?: string;
   /** Exactly 12 characters when given. */
   national_id?: string;
   kebele_id?: string;
@@ -239,11 +315,38 @@ export interface ParticipantInput {
   phone: string;
   email?: string;
   disability?: boolean;
-  disability_type?: string;
+  /** F01-27: the impairments ticked (older builds sent one code). */
+  disability_type?: string[] | string;
+  disability_type_other?: string;
   education_level?: string;
+  /** F01-17 "Other (specify)" and F01-13 the cluster chosen (backend 0138). */
+  education_level_other?: string;
+  organization_id?: string;
   marital_status?: string;
   family_size?: number;
-  vulnerability_category?: string;
+  // DMIS F01 (backend migrations 0112-0116); a new staff registration needs them.
+  has_fayida?: boolean;
+  labour_id?: string;
+  first_name?: string;
+  father_name?: string;
+  grandfather_name?: string;
+  field_of_study?: string;
+  target_status?: "idp" | "returnee" | "neither";
+  female_headed?: boolean;
+  has_dependents?: boolean;
+  dependents_count?: number | null;
+  children_under_5?: number | null;
+  residence_type?: string;
+  alternative_phone?: string;
+  registration_site?: string;
+  gps_lat?: number | null;
+  gps_lng?: number | null;
+  agri_experience?: string;
+  employment_preference?: "self" | "wage";
+  lead_firm_id?: string;
+  priority_1?: string;
+  priority_2?: string;
+  priority_3?: string;
   /** The API accepts only these two on create. */
   status?: "active" | "inactive";
   /** Must be true: the API refuses a registration without informed consent. */
@@ -676,6 +779,9 @@ export interface AttendanceInput {
 export const SAFEGUARDING_TYPES = [
   { label: "Sexual exploitation", value: "sexual_exploitation" },
   { label: "Abuse", value: "abuse" },
+  // The safeguarding tracker's incident types (migration 0127).
+  { label: "Physical abuse", value: "physical" },
+  { label: "Emotional abuse", value: "emotional" },
   { label: "Harassment", value: "harassment" },
   { label: "Discrimination", value: "discrimination" },
   { label: "Child safeguarding", value: "child_safeguarding" },
@@ -719,6 +825,9 @@ export interface FeedbackInput {
   woreda?: string;
   kebele?: string;
   client_ref: string;
+  // CFRM (0135): disability and RDP (returnee / displaced) status.
+  reporter_disability?: boolean;
+  reporter_rdp?: boolean;
 }
 
 /* ------------------------------ enterprises ------------------------------ */
@@ -741,6 +850,17 @@ export interface EnterpriseInput {
   employees_female: number;
   latitude?: number;
   longitude?: number;
+  // F02A-16/17/28 and F02A-18's parts (backend 0115, 0138): the existing
+  // business type only once the business has started; the API works the
+  // initial capital out from its parts.
+  started_business?: boolean | null;
+  business_start_date?: string | null;
+  existing_business_type?: string | null;
+  capital_own?: number | null;
+  capital_loan?: number | null;
+  capital_grant?: number | null;
+  capital_in_kind?: number | null;
+  capital_other?: number | null;
   confirm_duplicate?: boolean;
   client_ref: string;
 }
@@ -761,6 +881,42 @@ export interface PerformanceInput {
   data_source: string;
   notes?: string;
   client_ref: string;
+  /** DMIS F02B (0121); a visit queued before F02B has none of them. */
+  enterprise_status?: string | null;
+  status_reason?: string | null;
+  registration_status?: string | null;
+  enterprise_size?: string | null;
+  improved_business_plan?: boolean | null;
+  rayee_pathway?: string | null;
+  employment_profile?: string | null;
+  value_chains?: string[];
+  sub_business_types?: string[];
+  value_chain_functions?: string[];
+  additional_initial_package?: boolean | null;
+  own_contribution?: boolean | null;
+  own_contribution_amount?: number | null;
+  loan_received?: boolean | null;
+  loan_amount?: number | null;
+  grant_received?: boolean | null;
+  grant_amount?: number | null;
+  production_cycles?: number | null;
+  sales_volume?: number | null;
+  leadership_changed?: boolean | null;
+  youth_led?: boolean | null;
+  pwd_led?: boolean | null;
+  idp_led?: boolean | null;
+  returnee_led?: boolean | null;
+  lead_participant_id?: string | null;
+  contact_participant_id?: string | null;
+  contact_role?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  youth_employees_disability?: number;
+  intervention_types?: string[];
+  intervention_other?: string | null;
+  market_expansion_type?: string | null;
+  market_expansion_other?: string | null;
+  market_expansion_how?: string | null;
 }
 
 /* -------------------------------- finance -------------------------------- */
@@ -860,6 +1016,9 @@ export interface ActivityRow {
   is_delayed: boolean;
   completion_review: string | null;
   indicators: { code: string; name: string } | null;
+  /** Activity Performance Tracker (backend 0126): its code, e.g. 1.1.1, and unit of measure (a Reference data code). */
+  activity_code?: string | null;
+  unit_of_measure?: string | null;
 }
 
 export const ACTIVITY_STATUS: Record<ActivityStatus, { label: string; tone: PillTone }> = {
@@ -879,6 +1038,17 @@ export interface ProgressInput {
   status: ActivityStatus;
   actual_start?: string;
   actual_end?: string;
+  /** This month's achievement and the rural young youth reached, for the Activity Performance Tracker (0126). */
+  period?: PeriodActual;
+}
+
+export interface PeriodActual {
+  /** Calendar month, "2026-11". */
+  month: string;
+  actual: number | null;
+  female?: number | null;
+  male?: number | null;
+  pwd?: number | null;
 }
 
 /* ----------------------------- my responses ------------------------------ */
