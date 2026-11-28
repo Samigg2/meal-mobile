@@ -130,6 +130,43 @@ export const enterprisesCopy = listCopy<EnterpriseRow>("enterprises", listEnterp
   api.get<DeletedSince>("/enterprises/deleted", { since }),
 );
 
+/** Another enterprise with this name (F02A-1): a warning; in the same woreda it waits as Pending (2026-11-24). */
+export const checkEnterpriseName = (name: string, woreda?: string) =>
+  api.get<{ clash: { enterprise_name: string; woreda: string | null; same_woreda?: boolean } | null }>(
+    "/enterprises/name-check",
+    woreda ? { name, woreda } : { name },
+  );
+
+/** An enterprise's members (0118/0130), the lead and contact person among them; kept once opened. */
+export type RosterMember = {
+  id: string;
+  participant_id: string;
+  role: string;
+  left_on: string | null;
+  participants: { full_name: string; participant_id: string; sex: string | null; age: number | null } | null;
+};
+export const getEnterpriseRoster = (id: string) =>
+  cachedFetch(
+    `enterprise-roster:${id}`,
+    () => api.get<{ members: RosterMember[] }>(`/enterprises/${id}/roster`),
+    { secret: true },
+  );
+
+/** The enterprises a participant belongs to, lead or member (0118), active ones first; kept once opened. */
+export type Membership = {
+  id: string;
+  enterprise_id: string;
+  role: string;
+  left_on: string | null;
+  enterprises: { id: string; enterprise_name: string; status: string | null; review_status: string | null } | null;
+};
+export const getParticipantEnterprises = (participantId: string) =>
+  cachedFetch(
+    `participant-enterprises:${participantId}`,
+    () => api.get<Membership[]>(`/enterprises/of-participant/${participantId}`),
+    { secret: true },
+  );
+
 /** One enterprise; kept encrypted once opened, so it opens again with no connection. */
 export const getEnterprise = (id: string) =>
   cachedFetch(`enterprise:${id}`, () => api.get<EnterpriseRow>(`/enterprises/${id}`), { secret: true });
@@ -382,6 +419,11 @@ export type ParticipantFilters = {
   is_youth?: "yes" | "no";
   disability?: "yes" | "no";
   consent?: "yes" | "no";
+  woreda?: string;
+  /** Only approved people receive support (the pickers). */
+  review_status?: "approved";
+  /** Only people in no active enterprise (the member picker, 2026-11-25). */
+  no_enterprise?: "yes";
 };
 
 export type ParticipantPage = {
@@ -837,8 +879,8 @@ export interface FeedbackInput {
 
 export interface EnterpriseInput {
   enterprise_name: string;
+  /** The lead (F02A-19); they count as a member without being in member_ids. */
   owner_participant_id: string;
-  enterprise_type: string;
   region: string;
   zone: string;
   woreda: string;
@@ -849,22 +891,46 @@ export interface EnterpriseInput {
   registration_status: string;
   tin_number?: string;
   established_date: string;
-  employees_male: number;
-  employees_female: number;
   latitude?: number;
   longitude?: number;
-  // F02A-16/17/28 and F02A-18's parts (backend 0115, 0138): the existing
-  // business type only once the business has started; the API works the
-  // initial capital out from its parts.
+  // DMIS F02A as on the web (enterprises.new.tsx). Sector is no longer asked (2026-11-20).
+  enterprise_size?: string;
+  has_bylaw?: boolean;
+  has_business_plan?: boolean;
+  has_certificate?: boolean;
+  certificate_kind?: string | null;
+  premises?: string | null;
+  ownership_type?: string | null;
+  formation?: string | null;
+  supported_by?: string;
+  supported_by_other?: string | null;
   started_business?: boolean | null;
   business_start_date?: string | null;
-  existing_business_type?: string | null;
   capital_own?: number | null;
   capital_loan?: number | null;
   capital_grant?: number | null;
   capital_in_kind?: number | null;
   capital_other?: number | null;
-  confirm_duplicate?: boolean;
+  baseline_revenue?: number | null;
+  rayee_pathway?: string;
+  employment_profile?: string;
+  yiw_pathway?: string;
+  /** Additional or Improved only (2026-11-26). */
+  existing_business_type?: string | null;
+  value_chain?: string | null;
+  sub_business_types?: string[];
+  value_chain_function?: string;
+  /** The members picked, the lead left out (0130); counts and "-led" are worked out. */
+  member_ids?: string[];
+  /** Participants hired at registration who are not members (0142). */
+  hired_ids?: string[];
+  hired_other_male?: number | null;
+  hired_other_female?: number | null;
+  contact_participant_id?: string | null;
+  contact_role?: string | null;
+  in_eysla?: boolean | null;
+  clustering_name?: string | null;
+  is_model?: boolean | null;
   client_ref: string;
 }
 

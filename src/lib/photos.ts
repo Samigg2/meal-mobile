@@ -22,7 +22,7 @@ export type KeptPhoto = {
 };
 
 export type WaitingPhoto = KeptPhoto & {
-  module: "participants" | "finance" | "employment";
+  module: "participants" | "finance" | "employment" | "enterprises";
   /** Empty while the record it belongs to is itself still waiting. */
   recordId: string;
   document_type: string;

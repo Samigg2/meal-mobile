@@ -11,11 +11,11 @@ import {
   ShieldCheck,
   Store,
 } from "lucide-react-native";
-import { getParticipantDetail, REPAYABLE } from "@/lib/data";
+import { getParticipantDetail, getParticipantEnterprises, REPAYABLE } from "@/lib/data";
 import { initialsOf } from "@/lib/user";
 import { useAuth } from "@/lib/auth";
 import { formatEthiopian } from "@/lib/ethiopian-calendar";
-import { useLookupOptions } from "@/lib/reference";
+import { useLookupOptions, useLookups } from "@/lib/reference";
 import {
   Button,
   Card,
@@ -41,6 +41,13 @@ export default function ParticipantDetail() {
     queryFn: () => getParticipantDetail(id),
     enabled: !!id,
   });
+  // Lead or member of an enterprise, as on the web's profile (0118, 2026-11-18).
+  const memberships = useQuery({
+    queryKey: ["participant-enterprises", id],
+    queryFn: () => getParticipantEnterprises(id),
+    enabled: !!id,
+  });
+  const { data: lookups } = useLookups();
 
   if (isLoading) return <ListSkeleton rows={3} />;
   if (isError || !data) {
@@ -84,6 +91,11 @@ export default function ParticipantDetail() {
   ]
     .filter(Boolean)
     .join(", ");
+  const activeMemberships = (memberships.data ?? []).filter((m) => !m.left_on && m.enterprises);
+  const roleLabel = (code: string) =>
+    lookups?.["enterprises.member_role"]?.find((v) => v.code === code)?.label ?? capital(code) ?? "Member";
+  // One active enterprise per person (2026-11-25): no second one is added.
+  const inAnEnterprise = !!enterprise || activeMemberships.length > 0;
   // Same rule and words as the web: a registration nobody has approved yet gets no enterprise, job or loan.
   const pending =
     participant.review_status && participant.review_status !== "approved"
@@ -96,7 +108,10 @@ export default function ParticipantDetail() {
       refreshControl={
         <RefreshControl
           refreshing={isRefetching}
-          onRefresh={() => void refetch()}
+          onRefresh={() => {
+            void refetch();
+            void memberships.refetch();
+          }}
           tintColor={colors.primary}
         />
       }
@@ -223,15 +238,28 @@ export default function ParticipantDetail() {
               {enterprise.enterprise_name} ›
             </Text>
             <Text style={styles.meta}>
-              {[enterprise.enterprise_type, enterprise.status]
+              {["Lead", enterprise.status]
                 .filter(Boolean)
                 .map((x) => capital(String(x)))
                 .join(" · ")}
             </Text>
           </>
-        ) : (
+        ) : activeMemberships.length ? null : (
           <Text style={styles.meta}>Not linked to an enterprise.</Text>
         )}
+        {activeMemberships
+          .filter((m) => m.enterprise_id !== enterprise?.id)
+          .map((m) => (
+            <View key={m.id}>
+              <Text
+                style={[styles.value, styles.link]}
+                onPress={() => router.push({ pathname: "/enterprises/[id]", params: { id: m.enterprise_id } })}
+              >
+                {m.enterprises!.enterprise_name} ›
+              </Text>
+              <Text style={styles.meta}>{`Member · ${roleLabel(m.role)}`}</Text>
+            </View>
+          ))}
         {can("enterprises", "write") ? (
           <View style={styles.actions}>
             {enterprise ? (
@@ -250,7 +278,7 @@ export default function ParticipantDetail() {
                 }
               />
             ) : null}
-            {pending ? null : (
+            {pending || inAnEnterprise ? null : (
               <Button
                 title="Add an enterprise"
                 icon={Plus}

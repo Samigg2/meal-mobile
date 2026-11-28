@@ -15,7 +15,8 @@ import {
   Store,
   UserRound,
 } from "lucide-react-native";
-import { getEnterprise, getEnterprisePerformance } from "@/lib/data";
+import { getEnterprise, getEnterprisePerformance, getEnterpriseRoster } from "@/lib/data";
+import { useLookups } from "@/lib/reference";
 import { useAuth } from "@/lib/auth";
 import {
   Button,
@@ -47,6 +48,10 @@ const VISIT_LABEL: Record<string, string> = {
  * One enterprise on the phone: who it is, its owner (once, as a link), and its
  * visits (performance records) newest first, with "Record a visit".
  */
+const yesNo = (v?: boolean | null) => (v === true ? "Yes" : v === false ? "No" : null);
+const money = (v?: number | string | null) =>
+  v == null || v === "" ? null : Number(v).toLocaleString("en", { maximumFractionDigits: 2 });
+
 export default function EnterpriseDetail() {
   const { id, ownerName } = useLocalSearchParams<{
     id: string;
@@ -64,6 +69,15 @@ export default function EnterpriseDetail() {
     queryFn: () => getEnterprisePerformance(id),
     enabled: !!id,
   });
+  const roster = useQuery({
+    queryKey: ["enterprise-roster", id],
+    queryFn: () => getEnterpriseRoster(id),
+    enabled: !!id,
+  });
+  const { data: lookups } = useLookups();
+  /** A Reference data code as its label (the code itself when the list is not on the phone). */
+  const label = (category: string, code?: string | null) =>
+    code ? (lookups?.[category]?.find((v) => v.code === code)?.label ?? capital(code) ?? code) : null;
 
   if (enterprise.isLoading) return <ListSkeleton rows={3} />;
   const e = enterprise.data;
@@ -97,6 +111,7 @@ export default function EnterpriseDetail() {
         <RefreshControl
           refreshing={enterprise.isRefetching || visits.isRefetching}
           onRefresh={() => {
+            void roster.refetch();
             void enterprise.refetch();
             void visits.refetch();
           }}
@@ -109,7 +124,9 @@ export default function EnterpriseDetail() {
           <Store size={28} color={colors.primary} />
         </View>
         <Text style={styles.name}>{e.enterprise_name}</Text>
-        {e.enterprise_type ? (
+        {e.enterprise_size ? (
+          <Text style={styles.meta}>{label("enterprises.enterprise_size", e.enterprise_size)}</Text>
+        ) : e.enterprise_type ? (
           <Text style={styles.meta}>{capital(e.enterprise_type)}</Text>
         ) : null}
         <View style={styles.pills}>
@@ -128,7 +145,7 @@ export default function EnterpriseDetail() {
 
       {e.owner_participant_id ? (
         <Card style={styles.card}>
-          <Text style={styles.sectionTitle}>Owner</Text>
+          <Text style={styles.sectionTitle}>Lead</Text>
           <Pressable
             accessibilityRole="button"
             disabled={!can("participants")}
@@ -154,12 +171,17 @@ export default function EnterpriseDetail() {
 
       <Card style={styles.card}>
         <Text style={styles.sectionTitle}>Details</Text>
-        <Row label="Registration" value={capital(e.registration_status)} />
+        <Row label="Registration" value={label("enterprises.registration_status", e.registration_status)} />
         {e.tin_number ? <Row label="TIN" value={e.tin_number} /> : null}
         <Row
           label="Established"
           value={e.established_date ? shortDate(e.established_date) : null}
         />
+        <Row label="Has a bylaw" value={yesNo(e.has_bylaw)} />
+        <Row label="Has a business plan" value={yesNo(e.has_business_plan)} />
+        <Row label="Supported by" value={e.supported_by === "other" ? e.supported_by_other : label("enterprises.supported_by", e.supported_by)} />
+        <Row label="Initial capital (ETB)" value={money(e.initial_capital)} />
+        <Row label="Baseline revenue (ETB)" value={money(e.baseline_revenue)} />
         <Row label="Workers at registration" value={workers} />
         <Row label="Phone" value={e.phone} />
         {e.email ? <Row label="Email" value={e.email} /> : null}
@@ -177,6 +199,50 @@ export default function EnterpriseDetail() {
             }
           />
         ) : null}
+      </Card>
+
+      <Card style={styles.card}>
+        <Text style={styles.sectionTitle}>Pathways & value chain</Text>
+        <Row label="Employment profile" value={label("enterprises.employment_profile", e.employment_profile)} />
+        <Row label="RAYEE II pathway" value={label("enterprises.rayee_pathway", e.rayee_pathway)} />
+        <Row label="Youth in Work pathway" value={label("enterprises.yiw_pathway", e.yiw_pathway)} />
+        {e.existing_business_type ? (
+          <Row label="Major existing business type" value={label("enterprises.existing_business_type", e.existing_business_type)} />
+        ) : null}
+        <Row label="Value chain" value={label("enterprises.value_chain", e.value_chain)} />
+        <Row label="Value chain function" value={label("enterprises.value_chain_function", e.value_chain_function)} />
+        <Row
+          label="Sub business types"
+          value={(e.sub_business_types ?? []).map((c) => label("enterprises.sub_business_types", c)).join(", ")}
+          last
+        />
+      </Card>
+
+      <Card style={styles.card}>
+        <Text style={styles.sectionTitle}>Members</Text>
+        <Row
+          label="Members (lead included)"
+          value={
+            e.members_female != null || e.members_male != null
+              ? `${e.members_female ?? 0} women · ${e.members_male ?? 0} men`
+              : null
+          }
+        />
+        <Row label="Women-led" value={yesNo(e.women_led)} />
+        <Row label="Youth-led" value={yesNo(e.youth_led)} />
+        <Row label="In an E-YSLA" value={yesNo(e.in_eysla)} />
+        {e.clustering_name ? <Row label="Clustering name" value={e.clustering_name} /> : null}
+        <Row label="Model enterprise" value={yesNo(e.is_model)} last={!roster.data?.members.length} />
+        {(roster.data?.members ?? [])
+          .filter((m) => !m.left_on)
+          .map((m, i, list) => (
+            <Row
+              key={m.id}
+              label={label("enterprises.member_role", m.role) ?? "Member"}
+              value={m.participants?.full_name ?? "Participant"}
+              last={i === list.length - 1}
+            />
+          ))}
       </Card>
 
       {/* An approved enterprise can borrow too, as on the web (12Beforeend). */}
