@@ -349,6 +349,9 @@ export interface ParticipantInput {
   priority_3?: string;
   /** The API accepts only these two on create. */
   status?: "active" | "inactive";
+  /** Edit: why they are Inactive (lookup participants.inactive_reason). */
+  inactive_reason?: string;
+  inactive_reason_other?: string;
   /** Must be true: the API refuses a registration without informed consent. */
   consent_given: boolean;
   consent_version?: string;

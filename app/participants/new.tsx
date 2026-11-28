@@ -6,11 +6,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { checkParticipantDuplicate, createParticipant, type ParticipantInput } from "@/lib/data";
 import { checkWithFayida, type FayidaDemographics } from "@/lib/fayida";
 import { ApiError } from "@/lib/api";
-import { enqueue, removeFromQueue, shouldQueue, updateQueued } from "@/lib/queue";
+import { enqueue, removeFromQueue, sendOrQueuePhoto, shouldQueue, updateQueued } from "@/lib/queue";
+import type { WaitingPhoto } from "@/lib/photos";
 import { useQueuedPayload } from "@/lib/field-form";
 import {
   EMPTY,
   fromRecord,
+  needsKebeleScan,
   newRef,
   splitName,
   STEP_FIELDS,
@@ -36,7 +38,11 @@ import { colors, radius, spacing } from "@/lib/theme";
 type Errors = Partial<Record<keyof FormState | "form", string>>;
 
 /** A waiting registration keeps the form as it was filled (`_form`, never sent), to open it again from Sync. */
-type QueuedRegistration = ParticipantInput & { _form?: FormState };
+type QueuedRegistration = ParticipantInput & {
+  _form?: FormState;
+  /** The Kebele ID scan, sent once the registration has an id (queue.ts sendQueued). */
+  _photos?: Omit<WaitingPhoto, "recordId">[];
+};
 
 export default function NewParticipant() {
   const queued = useQueuedPayload<QueuedRegistration>();
@@ -197,6 +203,11 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
 
     // New registrations are always active; only the edit screen deals with other statuses.
     const input = { ...toInput(form, clientRef), status: "active" as const };
+    // The Kebele ID scan goes with the record, as on the web (only when it is needed).
+    const photos: Omit<WaitingPhoto, "recordId">[] =
+      needsKebeleScan(form) && form.kebele_scan
+        ? [{ module: "participants", document_type: "kebele_id_scan", ...form.kebele_scan }]
+        : [];
     setSaving(true);
     setErrors({});
     try {
@@ -222,14 +233,18 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
       // The Fayida proof goes only with a live save: it lasts 30 minutes, so a
       // queued copy goes without it and the ID is verified later from the record.
       const fayidaToken = verifiedId?.id === form.national_id ? verifiedId.token : undefined;
-      await createParticipant({ ...input, fayida_token: fayidaToken });
+      const saved = await createParticipant({ ...input, fayida_token: fayidaToken });
       if (queuedId) await removeFromQueue(queuedId);
+      // The record is saved: a scan the server cannot take now waits in Sync on its own.
+      for (const photo of photos) {
+        await sendOrQueuePhoto({ ...photo, recordId: saved.id }, `Participant — ${input.full_name} — Kebele ID scan`, true);
+      }
       await queryClient.invalidateQueries({ queryKey: ["participants"] });
       router.back();
     } catch (err) {
       if (shouldQueue(err)) {
         const label = `Participant — ${input.full_name}`;
-        const payload: QueuedRegistration = { ...input, _form: form };
+        const payload: QueuedRegistration = { ...input, _form: form, _photos: photos.length ? photos : undefined };
         if (queuedId) await updateQueued(queuedId, label, payload);
         else await enqueue({ kind: "participant", label, payload });
         setNotice(

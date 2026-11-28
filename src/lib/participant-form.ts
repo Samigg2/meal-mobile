@@ -2,6 +2,7 @@ import type { ParticipantInput } from "./data";
 import type { ProgrammeSettings } from "./reference";
 import type { ParticipantRow } from "./types";
 import type { GpsPoint } from "@/components/field-form";
+import type { KeptPhoto } from "./photos";
 
 /**
  * Shared by the registration form (participants/new.tsx) and the edit form
@@ -65,6 +66,12 @@ export interface FormState {
   priority_3: string;
   consent_given: boolean;
   notes: string;
+  /** Edit only: Active or Inactive, with why (as on the web). */
+  status: string;
+  inactive_reason: string;
+  inactive_reason_other: string;
+  /** Registration: the Kebele ID photo, needed with a Kebele ID and no National ID (as on the web). */
+  kebele_scan: KeptPhoto | null;
 }
 
 export const EMPTY: FormState = {
@@ -110,6 +117,10 @@ export const EMPTY: FormState = {
   priority_3: "",
   consent_given: false,
   notes: "",
+  status: "active",
+  inactive_reason: "",
+  inactive_reason_other: "",
+  kebele_scan: null,
 };
 
 export const OTHER = "other";
@@ -131,7 +142,19 @@ export type FormUser = {
   national: boolean;
   /** Edit: the answer stored, so a record already saved with No stays editable. */
   storedHasFayida?: YesNo;
+  /** Edit: the status stored; a record already Inactive with no reason stays editable (as on the server). */
+  storedStatus?: string;
 };
+
+/** "Other" among the inactive reasons (lookup participants.inactive_reason). */
+export const INACTIVE_OTHER = "other";
+export const PARTICIPANT_STATUSES = [
+  { label: "Active", value: "active" },
+  { label: "Inactive", value: "inactive" },
+];
+/** A Kebele ID with no National ID: its scan is needed (the web's needsKebeleScan). */
+export const needsKebeleScan = (f: Pick<FormState, "has_fayida" | "national_id" | "kebele_id">) =>
+  (f.has_fayida === "no" || !f.national_id.trim()) && !!f.kebele_id.trim();
 /** F01-29, fixed on the server. */
 export const TARGET_STATUSES = [
   { label: "IDP", value: "idp" },
@@ -317,6 +340,17 @@ export function validate(
     errors.priority_3 = "Choose a sector not already chosen.";
   }
 
+  if (register && needsKebeleScan(form) && !form.kebele_scan) {
+    errors.kebele_scan = "Attach a photo or scan of the Kebele ID.";
+  }
+  if (!register && form.status === "inactive") {
+    if (blank(form.inactive_reason)) {
+      if (who?.storedStatus !== "inactive") errors.inactive_reason = "Choose why they are inactive.";
+    } else if (form.inactive_reason === INACTIVE_OTHER && blank(form.inactive_reason_other)) {
+      errors.inactive_reason_other = "Say what the other reason is.";
+    }
+  }
+
   if (register && !form.consent_given) {
     errors.consent_given = "Informed consent is required before registering anyone.";
   }
@@ -386,6 +420,17 @@ export function toInput(form: FormState, clientRef?: string): Omit<ParticipantIn
   };
 }
 
+/** Edit: the status and why, sent beside toInput (registration is always Active). */
+export function statusInput(form: FormState): Pick<ParticipantInput, "status" | "inactive_reason" | "inactive_reason_other"> {
+  const inactive = form.status === "inactive";
+  return {
+    status: (form.status || "active") as ParticipantInput["status"],
+    inactive_reason: inactive ? form.inactive_reason.trim() || undefined : undefined,
+    inactive_reason_other:
+      inactive && form.inactive_reason === INACTIVE_OTHER ? form.inactive_reason_other.trim() || undefined : undefined,
+  };
+}
+
 const answer = (v: boolean | null | undefined): YesNo => (v === true ? "yes" : v === false ? "no" : "");
 
 /** A stored record (or a waiting change on top of one) as the form edits it. */
@@ -446,13 +491,17 @@ export function fromRecord(
     priority_3: String(p.priority_3 ?? ""),
     consent_given: !!p.consent_given,
     notes: String(p.notes ?? ""),
+    // Graduated / dropped are gone (F01): anything not Active is Inactive.
+    status: p.status && p.status !== "active" ? "inactive" : "active",
+    inactive_reason: String(p.inactive_reason ?? ""),
+    inactive_reason_other: String(p.inactive_reason_other ?? ""),
   };
 }
 
 /** The register in six steps, as on the web: shared by the add and edit screens. Next checks only that step's fields. */
 export const STEPS = ["Identification", "Personal", "Household", "Location", "Livelihood", "Consent"];
 export const STEP_FIELDS: string[][] = [
-  ["has_fayida", "national_id", "kebele_id", "labour_id", "first_name", "father_name", "grandfather_name"],
+  ["has_fayida", "national_id", "kebele_id", "kebele_scan", "labour_id", "first_name", "father_name", "grandfather_name"],
   [
     "date_of_birth",
     "sex",
@@ -481,7 +530,7 @@ export const STEP_FIELDS: string[][] = [
     "gps",
   ],
   ["agri_experience", "employment_preference", "lead_firm_id", "priority_1", "priority_2", "priority_3"],
-  ["consent_given", "notes"],
+  ["consent_given", "notes", "status", "inactive_reason", "inactive_reason_other"],
 ];
 /** The first step holding one of the fields in `found`, or -1. */
 export const stepOf = (found: Record<string, unknown>) =>

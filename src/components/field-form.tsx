@@ -11,7 +11,8 @@ import {
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import * as Location from "expo-location";
-import { CircleCheck, CloudUpload, Crosshair, Plus } from "lucide-react-native";
+import { Camera, CircleCheck, CloudUpload, Crosshair, ImageUp, Plus, Trash2 } from "lucide-react-native";
+import { pickPhoto, type KeptPhoto } from "@/lib/photos";
 import { Button, Card, ErrorText, Field, Select, StepBar, StickyFooter, Text } from "@/components/ui";
 import { useRegionChoices } from "@/lib/region-lock";
 import { useLocations } from "@/lib/reference";
@@ -201,6 +202,9 @@ const styles = StyleSheet.create({
   },
   gps: { gap: spacing.sm },
   gpsText: { fontSize: 13, color: colors.text },
+  photo: { gap: spacing.sm },
+  photoLabel: { fontSize: 13, fontWeight: "600", color: colors.text },
+  photoRequired: { color: colors.danger },
 });
 
 /**
@@ -341,6 +345,59 @@ export function GpsField({
       />
       {value ? <Button title="Remove GPS point" variant="outline" onPress={() => onChange(null)} /> : null}
       <ErrorText>{error}</ErrorText>
+    </View>
+  );
+}
+
+/**
+ * A document photo taken with a form (a Kebele ID scan, a certificate). It is
+ * kept on the phone, encrypted, and sent with the record (`_photos`, queue.ts
+ * sendQueued) once the record has an id, online or later from Sync.
+ */
+export function PhotoField({
+  label,
+  required,
+  hint,
+  value,
+  onChange,
+  error,
+}: {
+  label: string;
+  required?: boolean;
+  hint?: string;
+  value: KeptPhoto | null;
+  onChange: (photo: KeptPhoto | null) => void;
+  error?: string | null;
+}) {
+  const [denied, setDenied] = useState<string | null>(null);
+  async function take(from: "camera" | "library") {
+    setDenied(null);
+    const picked = await pickPhoto(from);
+    if (picked === "denied") {
+      setDenied(from === "camera" ? "Allow the camera to take the photo." : "Allow access to photos to choose one.");
+      return;
+    }
+    if (picked) onChange(picked);
+  }
+  return (
+    <View style={styles.photo}>
+      <Text style={styles.photoLabel}>
+        {label}
+        {required ? <Text style={styles.photoRequired}> *</Text> : null}
+      </Text>
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+      {value ? (
+        <>
+          <Text style={styles.gpsText}>Photo added.</Text>
+          <Button title="Remove photo" icon={Trash2} variant="outline" onPress={() => onChange(null)} />
+        </>
+      ) : (
+        <>
+          <Button title="Take photo" icon={Camera} variant="outline" onPress={() => void take("camera")} />
+          <Button title="Choose photo" icon={ImageUp} variant="outline" onPress={() => void take("library")} />
+        </>
+      )}
+      <ErrorText>{denied ?? error}</ErrorText>
     </View>
   );
 }

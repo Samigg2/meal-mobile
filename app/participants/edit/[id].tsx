@@ -12,6 +12,7 @@ import {
   fromRecord,
   STEP_FIELDS,
   STEPS,
+  statusInput,
   stepOf,
   toInput,
   validate,
@@ -117,7 +118,16 @@ function EditForm({
   const [saving, setSaving] = useState(false);
   const [queuedNotice, setQueuedNotice] = useState(false);
   const woredaListed = (zone: string) => locations.woredasOf(zone).length > 0;
-  const who = { mayAdminister: can("admin", "write"), national: false, storedHasFayida: original().has_fayida };
+  const who = {
+    mayAdminister: can("admin", "write"),
+    national: false,
+    storedHasFayida: original().has_fayida,
+    storedStatus: original().status,
+  };
+  // Verified with Fayida (as on the web, 2026-11-18): what Fayida vouched for is read-only.
+  const fayidaLocked = ["fayida", "fayida_mock"].includes(String(participant.national_id_check ?? ""));
+  /** What the edit sends: the F01 fields, and the status with why. */
+  const asInput = (f: FormState) => ({ ...toInput(f), ...statusInput(f) });
 
   /** The web's rules for one field, shown when it is left or picked (not only on Save). */
   function checkField(key: keyof FormState, next: FormState = form) {
@@ -173,7 +183,7 @@ function EditForm({
     setSaving(true);
     setErrors({});
     try {
-      const changes = changedFields(toInput(original()), toInput(form));
+      const changes = changedFields(asInput(original()), asInput(form));
       if (Object.keys(changes).length === 0) {
         router.back();
         return;
@@ -230,6 +240,7 @@ function EditForm({
           checkField={checkField}
           errors={errors}
           consentLocked
+          fayidaLocked={fayidaLocked}
         />
       </ScrollView>
       <StickyFooter>

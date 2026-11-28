@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { Heart, Home, IdCard, MapPin, ShieldCheck, Sprout, User } from "lucide-react-native";
 import { Badge, ChoiceRow, ErrorText, Field, Section, Select, Text, Toggle } from "@/components/ui";
 import { DateField, formatDate } from "@/components/date-picker";
-import { GpsField } from "@/components/field-form";
+import { GpsField, PhotoField } from "@/components/field-form";
 import { useRegionChoices } from "@/lib/region-lock";
 import { useLocations, useLookupOptions, useSettings } from "@/lib/reference";
 import { useLeadFirms } from "@/lib/lead-firms";
@@ -11,13 +11,16 @@ import { useClusters } from "@/lib/clusters";
 import { useAuth } from "@/lib/auth";
 import {
   EDUCATION_OTHER,
+  INACTIVE_OTHER,
   NO_STUDY_LEVELS,
   OTHER,
+  PARTICIPANT_STATUSES,
   PREFERENCES,
   TARGET_STATUSES,
   YES_NO,
   ageOn,
   isRealDate,
+  needsKebeleScan,
   todayISO,
   yearsAgo,
   type FormErrors,
@@ -41,6 +44,7 @@ export function ParticipantFields({
   identitySlot,
   consentLocked = false,
   editing = false,
+  fayidaLocked = false,
 }: {
   /** 0-based step (STEPS in participant-form). */
   step: number;
@@ -55,6 +59,11 @@ export function ParticipantFields({
   consentLocked?: boolean;
   /** Edit: the cluster is shown, not chosen (a reviewer moves a record). */
   editing?: boolean;
+  /**
+   * Edit of a record Fayida verified (as on the web, 2026-11-18): the National
+   * ID, the three names, date of birth and sex are shown, not changed.
+   */
+  fayidaLocked?: boolean;
 }) {
   const education = useLookupOptions("participants.education_level");
   const marital = useLookupOptions("participants.marital_status");
@@ -62,6 +71,7 @@ export function ParticipantFields({
   const impairments = useLookupOptions("participants.disability_type");
   const residence = useLookupOptions("participants.residence_type");
   const agri = useLookupOptions("participants.agri_experience");
+  const inactiveReasons = useLookupOptions("participants.inactive_reason");
   const sectors = useLookupOptions("participants.priority_sector");
   const locations = useLocations();
   const settings = useSettings();
@@ -96,6 +106,13 @@ export function ParticipantFields({
     <>
       {step === 0 ? (
         <Section title="Identification" icon={IdCard} description="Verify the National ID with Fayida: the ID's details fill the form.">
+          {fayidaLocked ? (
+            <>
+              <Text style={styles.hint}>Verified with Fayida: the ID, names, date of birth and sex are not changed here.</Text>
+              <Field label="National ID (Fayida, FAN)" value={form.national_id} editable={false} />
+            </>
+          ) : (
+          <>
           <ChoiceRow<"yes" | "no">
             label="Has a National ID (Fayida)?"
             required
@@ -123,6 +140,8 @@ export function ParticipantFields({
               {identitySlot}
             </>
           ) : null}
+          </>
+          )}
           <Field
             label="Kebele ID"
             required={form.has_fayida === "no"}
@@ -130,10 +149,26 @@ export function ParticipantFields({
             onChangeText={(v) => update("kebele_id", v)}
             placeholder="e.g. KB-2023-445"
             autoCapitalize="characters"
-            hint={form.has_fayida === "no" ? "Attach a scan later from the participant's record." : "Optional when the person has Fayida."}
+            hint={
+              form.has_fayida === "no"
+                ? editing
+                  ? "Its scan is added on the participant's record."
+                  : "Add a photo of it below."
+                : "Optional when the person has Fayida."
+            }
             onBlur={() => checkField("kebele_id")}
             error={errors.kebele_id}
           />
+          {!editing && needsKebeleScan(form) ? (
+            <PhotoField
+              label="Kebele ID scan"
+              required
+              hint="A clear photo of the Kebele ID. With no connection it waits on this phone, encrypted."
+              value={form.kebele_scan}
+              onChange={(photo) => update("kebele_scan", photo, true)}
+              error={errors.kebele_scan}
+            />
+          ) : null}
           <Field
             label="JCMIS Labour ID"
             value={form.labour_id}
@@ -144,6 +179,7 @@ export function ParticipantFields({
           <Field
             label="First name"
             required
+            editable={!fayidaLocked}
             value={form.first_name}
             onChangeText={(v) => update("first_name", v.replace(/\s/g, ""))}
             autoCapitalize="words"
@@ -153,6 +189,7 @@ export function ParticipantFields({
           <Field
             label="Father's name"
             required
+            editable={!fayidaLocked}
             value={form.father_name}
             onChangeText={(v) => update("father_name", v.replace(/\s/g, ""))}
             autoCapitalize="words"
@@ -162,6 +199,7 @@ export function ParticipantFields({
           <Field
             label="Grandfather's name"
             required
+            editable={!fayidaLocked}
             value={form.grandfather_name}
             onChangeText={(v) => update("grandfather_name", v.replace(/\s/g, ""))}
             autoCapitalize="words"
@@ -173,6 +211,13 @@ export function ParticipantFields({
 
       {step === 1 ? (
         <Section title="Personal details" icon={User}>
+          {fayidaLocked ? (
+            <>
+              <Field label="Date of birth" value={gregorian} editable={false} hint={age !== null ? `Age ${age}` : undefined} />
+              <Field label="Sex" value={form.sex === "female" ? "Female" : form.sex === "male" ? "Male" : ""} editable={false} />
+            </>
+          ) : (
+          <>
           <DateField
             label="Date of birth (EC)"
             calendar="ethiopian"
@@ -206,6 +251,8 @@ export function ParticipantFields({
             onChange={(v) => update("sex", v, true)}
             error={errors.sex}
           />
+          </>
+          )}
           <Field
             label="Nationality"
             value={form.nationality}
@@ -559,7 +606,7 @@ export function ParticipantFields({
       ) : null}
 
       {step === 5 ? (
-        <Section title="Consent and notes" icon={ShieldCheck}>
+        <Section title={editing ? "Consent, notes and status" : "Consent and notes"} icon={ShieldCheck}>
           <Text style={styles.consentNote}>
             {"Personal data is collected under Ethiopia's Personal Data Protection Proclamation No. 1321/2024. " +
               "Before ticking, explain the purpose of the programme, how the data will be used and kept, and that " +
@@ -584,6 +631,48 @@ export function ParticipantFields({
             placeholder="Additional notes"
             multiline
           />
+          {editing ? (
+            <>
+              <ChoiceRow
+                label="Status"
+                value={form.status || "active"}
+                options={PARTICIPANT_STATUSES}
+                onChange={(v) => {
+                  const next = {
+                    ...form,
+                    status: v,
+                    inactive_reason: v === "inactive" ? form.inactive_reason : "",
+                    inactive_reason_other: v === "inactive" ? form.inactive_reason_other : "",
+                  };
+                  setForm(next);
+                  checkField("inactive_reason", next);
+                }}
+              />
+              {form.status === "inactive" ? (
+                <Select
+                  label="Why inactive"
+                  required
+                  value={form.inactive_reason}
+                  options={inactiveReasons}
+                  onChange={(v) => update("inactive_reason", v, true)}
+                  placeholder="Select the reason"
+                  error={errors.inactive_reason}
+                />
+              ) : null}
+              {form.status === "inactive" && form.inactive_reason === INACTIVE_OTHER ? (
+                <Field
+                  label="Other reason"
+                  required
+                  value={form.inactive_reason_other}
+                  onChangeText={(v) => update("inactive_reason_other", v)}
+                  maxLength={150}
+                  placeholder="Say which"
+                  onBlur={() => checkField("inactive_reason_other")}
+                  error={errors.inactive_reason_other}
+                />
+              ) : null}
+            </>
+          ) : null}
         </Section>
       ) : null}
     </>
