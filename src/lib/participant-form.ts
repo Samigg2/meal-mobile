@@ -1,5 +1,5 @@
 import type { ParticipantInput } from "./data";
-import type { ProgrammeSettings } from "./reference";
+import type { LookupsByCategory, Option, ProgrammeSettings } from "./reference";
 import type { ParticipantRow } from "./types";
 import type { GpsPoint } from "@/components/field-form";
 import type { KeptPhoto } from "./photos";
@@ -62,6 +62,8 @@ export interface FormState {
   employment_preference: string;
   lead_firm_id: string;
   priority_1: string;
+  /** The 1st priority's subcategory (backend 0159, SNV 2026-11-30). */
+  priority_1_subcategory: string;
   priority_2: string;
   priority_3: string;
   consent_given: boolean;
@@ -113,6 +115,7 @@ export const EMPTY: FormState = {
   employment_preference: "",
   lead_firm_id: "",
   priority_1: "",
+  priority_1_subcategory: "",
   priority_2: "",
   priority_3: "",
   consent_given: false,
@@ -124,6 +127,30 @@ export const EMPTY: FormState = {
 };
 
 export const OTHER = "other";
+
+/**
+ * One typing language (SNV, Jacob, 2026-11-30): what is typed follows the
+ * screen language. The app is in English, so typed boxes take no Amharic
+ * (Ethiopic) letters. As the web's typed-language.ts.
+ */
+export const ETHIOPIC = /[\u1200-\u139F\u2D80-\u2DDF\uAB00-\uAB2F]/;
+const TYPED_FIELDS = [
+  "first_name",
+  "father_name",
+  "grandfather_name",
+  "education_level_other",
+  "disability_other",
+  "registration_site",
+  "inactive_reason_other",
+] as const satisfies readonly (keyof FormState)[];
+
+/** The subcategories of a 1st priority sector (0159), from reference data. */
+export const subcategoriesOf = (lookups: LookupsByCategory | undefined, sector: string): Option[] =>
+  sector
+    ? (lookups?.["participants.priority_subcategory"] ?? [])
+        .filter((v) => v.active !== false && v.parent_code === sector)
+        .map((v) => ({ label: v.label, value: v.code }))
+    : [];
 /**
  * F01-18: no field of study at these education levels (as on the server).
  * "primary" is the code from before the 10 levels (backend 0138), on old records.
@@ -232,6 +259,8 @@ export function validate(
   settings: ProgrammeSettings,
   mode: "register" | "edit" = "register",
   who?: FormUser,
+  /** Reference data: the 1st priority's subcategories (0159). */
+  lookups?: LookupsByCategory,
 ): FormErrors {
   const errors: FormErrors = {};
   const blank = (v: string) => v.trim() === "";
@@ -335,6 +364,15 @@ export function validate(
     need("priority_2", "2nd priority is required.");
     need("priority_3", "3rd priority is required.");
   }
+  // A 1st priority with subcategories needs one (SNV, 2026-11-30).
+  if (register && form.priority_1 && !form.priority_1_subcategory && subcategoriesOf(lookups, form.priority_1).length) {
+    errors.priority_1_subcategory = "Choose the 1st priority subcategory.";
+  }
+  // Typed in English letters: the app is in English (SNV, 2026-11-30: one typing language).
+  for (const key of TYPED_FIELDS) {
+    const v = form[key];
+    if (typeof v === "string" && ETHIOPIC.test(v)) errors[key] = "Type in English letters (the app is in English).";
+  }
   if (form.priority_2 && form.priority_2 === form.priority_1) errors.priority_2 = "Choose a different sector from the 1st.";
   if (form.priority_3 && (form.priority_3 === form.priority_1 || form.priority_3 === form.priority_2)) {
     errors.priority_3 = "Choose a sector not already chosen.";
@@ -413,6 +451,7 @@ export function toInput(form: FormState, clientRef?: string): Omit<ParticipantIn
     employment_preference: text(form.employment_preference) as ParticipantInput["employment_preference"],
     lead_firm_id: wage ? text(form.lead_firm_id) : undefined,
     priority_1: text(form.priority_1),
+    priority_1_subcategory: text(form.priority_1_subcategory),
     priority_2: text(form.priority_2),
     priority_3: text(form.priority_3),
     consent_given: form.consent_given,
@@ -487,6 +526,7 @@ export function fromRecord(
     employment_preference: String(p.employment_preference ?? ""),
     lead_firm_id: String(p.lead_firm_id ?? ""),
     priority_1: String(p.priority_1 ?? ""),
+    priority_1_subcategory: String(p.priority_1_subcategory ?? ""),
     priority_2: String(p.priority_2 ?? ""),
     priority_3: String(p.priority_3 ?? ""),
     consent_given: !!p.consent_given,
@@ -501,7 +541,18 @@ export function fromRecord(
 /** The register in six steps, as on the web: shared by the add and edit screens. Next checks only that step's fields. */
 export const STEPS = ["Identification", "Personal", "Household", "Location", "Livelihood", "Consent"];
 export const STEP_FIELDS: string[][] = [
-  ["has_fayida", "national_id", "kebele_id", "kebele_scan", "labour_id", "first_name", "father_name", "grandfather_name"],
+  [
+    "has_fayida",
+    "national_id",
+    "kebele_id",
+    "kebele_scan",
+    "labour_id",
+    "first_name",
+    "father_name",
+    "grandfather_name",
+    // Asked on the first step (SNV, Jacob, 2026-11-30).
+    "agri_experience",
+  ],
   [
     "date_of_birth",
     "sex",
@@ -529,7 +580,7 @@ export const STEP_FIELDS: string[][] = [
     "registration_site",
     "gps",
   ],
-  ["agri_experience", "employment_preference", "lead_firm_id", "priority_1", "priority_2", "priority_3"],
+  ["employment_preference", "lead_firm_id", "priority_1", "priority_1_subcategory", "priority_2", "priority_3"],
   ["consent_given", "notes", "status", "inactive_reason", "inactive_reason_other"],
 ];
 /** The first step holding one of the fields in `found`, or -1. */

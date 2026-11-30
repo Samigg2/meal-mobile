@@ -382,6 +382,7 @@ export interface ParticipantInput {
   employment_preference?: "self" | "wage";
   lead_firm_id?: string;
   priority_1?: string;
+  priority_1_subcategory?: string | null;
   priority_2?: string;
   priority_3?: string;
   /** The API accepts only these two on create. */
@@ -924,8 +925,6 @@ export interface EnterpriseInput {
   member_ids?: string[];
   /** Participants hired at registration who are not members (0142). */
   hired_ids?: string[];
-  hired_other_male?: number | null;
-  hired_other_female?: number | null;
   contact_participant_id?: string | null;
   contact_role?: string | null;
   in_eysla?: boolean | null;

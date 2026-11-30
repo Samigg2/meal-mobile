@@ -19,7 +19,7 @@ import {
   type FormErrors,
   type FormState,
 } from "@/lib/participant-form";
-import { useLocations, useSettings } from "@/lib/reference";
+import { useLocations, useLookups, useSettings } from "@/lib/reference";
 import { useAuth } from "@/lib/auth";
 import { Button, EmptyState, ErrorText, ListSkeleton, StepBar, StickyFooter, Text } from "@/components/ui";
 import { ParticipantFields } from "@/components/participant-fields";
@@ -107,6 +107,7 @@ function EditForm({
   const scroll = useRef<ScrollView>(null);
   const locations = useLocations();
   const settings = useSettings();
+  const { data: lookups } = useLookups();
   // F01-1 (backend 0138): a new "No Fayida" only by an administrator.
   const { can } = useAuth();
   const original = () => fromRecord(participant as unknown as Record<string, unknown>, locations.woredasOf);
@@ -131,7 +132,7 @@ function EditForm({
 
   /** The web's rules for one field, shown when it is left or picked (not only on Save). */
   function checkField(key: keyof FormState, next: FormState = form) {
-    const found = validate(next, woredaListed(next.zone), settings, "edit", who);
+    const found = validate(next, woredaListed(next.zone), settings, "edit", who, lookups);
     const keys: (keyof FormState)[] = key === "national_id" || key === "kebele_id" ? ["national_id", "kebele_id"] : [key];
     setErrors((prev) => {
       const out = { ...prev, form: undefined };
@@ -155,7 +156,7 @@ function EditForm({
   }
 
   function goNext() {
-    const found = validate(form, woredaListed(form.zone), settings, "edit", who) as Record<string, string>;
+    const found = validate(form, woredaListed(form.zone), settings, "edit", who, lookups) as Record<string, string>;
     const here = Object.fromEntries(Object.entries(found).filter(([k]) => STEP_FIELDS[step].includes(k)));
     if (Object.keys(here).length > 0) {
       showErrors(here as FormErrors);
@@ -171,7 +172,7 @@ function EditForm({
   }
 
   async function handleSave() {
-    const found = validate(form, woredaListed(form.zone), settings, "edit", who);
+    const found = validate(form, woredaListed(form.zone), settings, "edit", who, lookups);
     if (Object.keys(found).length > 0) {
       const count = Object.keys(found).length;
       showErrors({ ...found, form: `${count} thing${count === 1 ? "" : "s"} to fix before saving. Check the fields marked in red.` });

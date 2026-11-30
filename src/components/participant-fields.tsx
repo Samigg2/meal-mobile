@@ -5,7 +5,7 @@ import { Badge, ChoiceRow, ErrorText, Field, Section, Select, Text, Toggle } fro
 import { DateField, formatDate } from "@/components/date-picker";
 import { GpsField, PhotoField } from "@/components/field-form";
 import { useRegionChoices } from "@/lib/region-lock";
-import { useLocations, useLookupOptions, useSettings } from "@/lib/reference";
+import { useLocations, useLookupOptions, useLookups, useSettings } from "@/lib/reference";
 import { useLeadFirms } from "@/lib/lead-firms";
 import { useClusters } from "@/lib/clusters";
 import { useAuth } from "@/lib/auth";
@@ -21,6 +21,7 @@ import {
   ageOn,
   isRealDate,
   needsKebeleScan,
+  subcategoriesOf,
   todayISO,
   yearsAgo,
   type FormErrors,
@@ -73,6 +74,8 @@ export function ParticipantFields({
   const agri = useLookupOptions("participants.agri_experience");
   const inactiveReasons = useLookupOptions("participants.inactive_reason");
   const sectors = useLookupOptions("participants.priority_sector");
+  const { data: lookups } = useLookups();
+  const subcategories = subcategoriesOf(lookups, form.priority_1);
   const locations = useLocations();
   const settings = useSettings();
   const wage = form.employment_preference === "wage";
@@ -205,6 +208,16 @@ export function ParticipantFields({
             autoCapitalize="words"
             onBlur={() => checkField("grandfather_name")}
             error={errors.grandfather_name}
+          />
+          {/* Asked on the first step (SNV, Jacob, 2026-11-30). */}
+          <Select
+            label="Agri-business experience"
+            required
+            value={form.agri_experience}
+            options={agri}
+            onChange={(v) => update("agri_experience", v, true)}
+            placeholder="New, additional, improved or re-entry"
+            error={errors.agri_experience}
           />
         </Section>
       ) : null}
@@ -548,6 +561,9 @@ export function ParticipantFields({
               <Text style={styles.label}>
                 GPS point of the registration <Text style={styles.required}>*</Text>
               </Text>
+              <Text style={styles.hint}>
+                Stand at the registration site, allow location, then take the point. With no signal, type the latitude and longitude.
+              </Text>
               <GpsField value={form.gps} onChange={(p) => update("gps", p, true)} what="registration" />
               <ErrorText>{errors.gps}</ErrorText>
             </View>
@@ -557,15 +573,6 @@ export function ParticipantFields({
 
       {step === 4 ? (
         <Section title="Livelihood and priorities" icon={Sprout}>
-          <Select
-            label="Agri-business experience"
-            required
-            value={form.agri_experience}
-            options={agri}
-            onChange={(v) => update("agri_experience", v, true)}
-            placeholder="New, additional, improved or re-entry"
-            error={errors.agri_experience}
-          />
           <ChoiceRow
             label="Employment preference"
             required
@@ -596,12 +603,31 @@ export function ParticipantFields({
               required
               value={form[key]}
               options={taken(key)}
-              onChange={(v) => update(key, v, true)}
+              onChange={(v) => {
+                // A new 1st priority: its subcategory is chosen again.
+                if (key === "priority_1" && v !== form.priority_1) {
+                  const next = { ...form, priority_1: v, priority_1_subcategory: "" };
+                  setForm(next);
+                  checkField("priority_1", next);
+                } else update(key, v, true);
+              }}
               placeholder="Select sector"
               hint={i === 0 ? "The sector they most want to start in. Each is chosen once." : undefined}
               error={errors[key]}
             />
           ))}
+          {/* What in the 1st priority sector (backend 0159, SNV 2026-11-30). */}
+          {subcategories.length ? (
+            <Select
+              label="1st priority subcategory"
+              required
+              value={form.priority_1_subcategory}
+              options={subcategories}
+              onChange={(v) => update("priority_1_subcategory", v, true)}
+              placeholder="Select subcategory"
+              error={errors.priority_1_subcategory}
+            />
+          ) : null}
         </Section>
       ) : null}
 
