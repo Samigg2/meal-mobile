@@ -44,7 +44,6 @@ import { colors, spacing } from "@/lib/theme";
 const TIN_STATUS = "formal";
 const TIN_RE = /^\d{10}$/;
 const MAX_MONEY = 1e13;
-const MAX_WORKERS = 10_000;
 
 const REGISTRATION_STATUS_HELP =
   "Formal: TIN and business licence. Semi-formal: acknowledgement certificate. Informal: neither.";
@@ -71,6 +70,30 @@ function certificateFor(status: string): "business_licence" | "acknowledgement_c
 }
 /** New and Re-entry are new enterprises; Additional and Improved existing ones (2026-11-26). */
 const isNewProfile = (p: string) => p === "new" || p === "re_entry";
+
+/**
+ * The employment profiles each RAYEE II pathway takes (SNV, Jacob,
+ * 2026-11-30), as the API: Pathway 1 new enterprises only; 2A and 2B
+ * existing ones; Pathway 3 any.
+ */
+const PATHWAY_PROFILES: Record<string, readonly string[]> = {
+  pathway_1: ["new", "re_entry"],
+  pathway_2a: ["additional", "improved"],
+  pathway_2b: ["additional", "improved"],
+  pathway_3: ["new", "re_entry", "additional", "improved"],
+};
+
+/** The lists whose "Other" says which (SNV, 2026-11-30, backend 0160): field and noun. */
+const OTHER_SPECIFY = [
+  ["ownership_type", "enterprise type"],
+  ["premises", "premises"],
+  ["formation", "formation"],
+] as const;
+type OtherKey = (typeof OTHER_SPECIFY)[number][0];
+const otherPayload = (f: Pick<Form, OtherKey | `${OtherKey}_other`>) =>
+  Object.fromEntries(
+    OTHER_SPECIFY.map(([k]) => [`${k}_other`, f[k] === "other" ? f[`${k}_other`].trim() || null : null]),
+  );
 const isExistingProfile = (p: string) => p === "additional" || p === "improved";
 
 const YES_NO = [
@@ -96,6 +119,9 @@ type Form = CapitalForm & {
   ownership_type: string;
   premises: string;
   formation: string;
+  premises_other: string;
+  ownership_type_other: string;
+  formation_other: string;
   supported_by: string;
   supported_by_other: string;
   started_business: YesNo;
@@ -112,8 +138,6 @@ type Form = CapitalForm & {
   enterprise_size: string;
   member_ids: string[];
   hired_ids: string[];
-  hired_other_male: string;
-  hired_other_female: string;
   is_model: YesNo;
   in_eysla: YesNo;
   clustering_name: string;
@@ -142,6 +166,9 @@ const EMPTY: Form = {
   ownership_type: "",
   premises: "",
   formation: "",
+  premises_other: "",
+  ownership_type_other: "",
+  formation_other: "",
   supported_by: "",
   supported_by_other: "",
   started_business: "",
@@ -163,8 +190,6 @@ const EMPTY: Form = {
   enterprise_size: "",
   member_ids: [],
   hired_ids: [],
-  hired_other_male: "",
-  hired_other_female: "",
   is_model: "",
   // Most are not in one (2026-11-26, the user).
   in_eysla: "false",
@@ -216,6 +241,9 @@ function rowToForm(r: EnterpriseRow & Record<string, unknown>): Form {
     ownership_type: str(r.ownership_type),
     premises: str(r.premises),
     formation: str(r.formation),
+    premises_other: str(r.premises_other),
+    ownership_type_other: str(r.ownership_type_other),
+    formation_other: str(r.formation_other),
     supported_by: str(r.supported_by),
     supported_by_other: str(r.supported_by_other),
     started_business: yesNoOf(r.started_business as boolean | null),
@@ -264,6 +292,8 @@ function editValues(f: Form): Record<string, unknown> {
     ownership_type: textOrNull(f.ownership_type),
     premises: textOrNull(f.premises),
     formation: textOrNull(f.formation),
+    // "Other" says which (SNV, 2026-11-30, backend 0160).
+    ...otherPayload(f),
     supported_by: textOrNull(f.supported_by),
     supported_by_other: f.supported_by === "other" ? textOrNull(f.supported_by_other) : null,
     started_business: boolOf(f.started_business),
@@ -465,6 +495,11 @@ function EnterpriseForm({
 
     need("supported_by", "Establishment supported by is required");
     if (form.supported_by === "other") need("supported_by_other", "Say who supported it");
+    for (const [k, noun] of OTHER_SPECIFY) if (form[k] === "other") need(`${k}_other`, `Say which ${noun}`);
+    // The pathway decides the employment profile (SNV, 2026-11-30).
+    const allowed = PATHWAY_PROFILES[form.rayee_pathway];
+    if (allowed && form.employment_profile && !allowed.includes(form.employment_profile))
+      found.employment_profile = "Not for this pathway: choose again";
     if (form.started_business === "true") {
       if (!form.business_start_date) found.business_start_date = "Business start date is required";
       else if (form.business_start_date > todayISO())
@@ -472,7 +507,7 @@ function EnterpriseForm({
     }
     const capitalIssue = capitalError(form);
     if (capitalIssue) found[capitalIssue.field] = capitalIssue.message;
-    money("baseline_revenue", "Initial revenue", form.baseline_revenue);
+    money("baseline_revenue", "Revenue of the last 12 months", form.baseline_revenue);
     need("employment_profile", "Employment profile is required");
     need("rayee_pathway", "RAYEE II pathway is required");
     need("yiw_pathway", "Youth in Work pathway is required");
@@ -484,15 +519,6 @@ function EnterpriseForm({
       need("enterprise_size", "Enterprise size is required");
       if (sizeRange && (memberCount < sizeRange.min || memberCount > sizeRange.max))
         found.member_ids = `${sizeRange.text}: ${memberCount} with the lead`;
-      for (const [key, label] of [
-        ["hired_other_male", "Other hired men"],
-        ["hired_other_female", "Other hired women"],
-      ] as const) {
-        const v = form[key].trim();
-        if (v === "") found[key] = "Enter the number (0 if none)";
-        else if (!/^\d+$/.test(v)) found[key] = "Use a whole number";
-        else if (Number(v) > MAX_WORKERS) found[key] = `${label} must be at most 10,000`;
-      }
     }
     if (!PHONE_RE.test(cleanPhone)) found.phone = "Enter an Ethiopian phone number, like 0912345678 or +251912345678";
     if (form.email.trim() && !EMAIL_RE.test(form.email.trim())) found.email = "Enter a valid email address";
@@ -561,6 +587,7 @@ function EnterpriseForm({
         premises: textOrNull(form.premises),
         ownership_type: textOrNull(form.ownership_type),
         formation: textOrNull(form.formation),
+        ...otherPayload(form),
         supported_by: form.supported_by,
         supported_by_other: form.supported_by === "other" ? form.supported_by_other.trim() : null,
         started_business: boolOf(form.started_business),
@@ -576,10 +603,8 @@ function EnterpriseForm({
         sub_business_types: form.sub_business_types,
         value_chain_function: form.value_chain_function,
         member_ids: members,
-        // Worked out by the API from the hired participants and the others (0142).
+        // Worked out by the API from the hired participants (0142, 0160).
         hired_ids: form.hired_ids.filter((id) => id !== form.owner && !members.includes(id)),
-        hired_other_male: Number(form.hired_other_male),
-        hired_other_female: Number(form.hired_other_female),
         contact_participant_id: form.contact || null,
         contact_role: textOrNull(form.contact_role),
         in_eysla: boolOf(form.in_eysla),
@@ -616,6 +641,23 @@ function EnterpriseForm({
   if (done) return <SavedNotice queued={done === "queued"} what={change ? "change" : "enterprise"} another={!change} />;
 
   /** A single choice from Reference data. */
+  // The pathway decides the employment profiles offered (SNV, 2026-11-30).
+  const profileOptions = PATHWAY_PROFILES[form.rayee_pathway]
+    ? listOf.employment_profile.filter((o) => PATHWAY_PROFILES[form.rayee_pathway].includes(o.value))
+    : listOf.employment_profile;
+  // "Other, please specify" under a list's Other (SNV, 2026-11-30, backend 0160).
+  const otherBox = (key: OtherKey) =>
+    form[key] === "other" ? (
+      <Field
+        label="Other, please specify"
+        required
+        value={form[`${key}_other`]}
+        onChangeText={(v) => set(`${key}_other`, v)}
+        onBlur={() => touch(`${key}_other`)}
+        maxLength={200}
+        error={errors[`${key}_other`]}
+      />
+    ) : null;
   const pick = (
     key: keyof typeof listOf,
     label: string,
@@ -679,15 +721,18 @@ function EnterpriseForm({
             "supported_by_other",
             "business_start_date",
             ...CAPITAL_PARTS.map((p) => p.name),
+            "ownership_type_other",
+            "premises_other",
+            "formation_other",
             "baseline_revenue",
-            "employment_profile",
             "rayee_pathway",
+            "employment_profile",
             "yiw_pathway",
             "value_chain_function",
             "sub_business_types",
           ],
-          ["owner", "enterprise_size", "member_ids", "hired_other_male", "hired_other_female", "phone", "email"],
-          ["region", "zone", "woreda"],
+          ["owner", "enterprise_size", "member_ids", "phone", "email"],
+          ["region", "zone", "woreda", "status", "is_model"],
         ],
         check: live.checkStep,
         errors,
@@ -774,17 +819,17 @@ function EnterpriseForm({
               error={errors.certificate}
             />
           ) : null}
-          {change ? null : (
-            <Select label="Status" value={form.status} options={STATUSES} onChange={(v) => set("status", v)} />
-          )}
         </FormCard>
       </FormStep>
 
       <FormStep index={1}>
         <FormCard title="Classification">
           {pick("ownership_type", "Enterprise type")}
+          {otherBox("ownership_type")}
           {pick("premises", "Premises")}
+          {otherBox("premises")}
           {pick("formation", "Formation")}
+          {otherBox("formation")}
           {pick("supported_by", "Establishment supported by", {
             required: true,
             onChange: (v) =>
@@ -830,17 +875,49 @@ function EnterpriseForm({
           />
         </FormCard>
         <FormCard title="Pathways & value chain">
-          {pick("employment_profile", "Employment profile", {
+          {pick("rayee_pathway", "RAYEE II pathway", {
             required: true,
-            hint: EMPLOYMENT_PROFILE_HELP,
-            // New and Re-entry have no existing business type.
+            hint: PATHWAY_HELP,
             onChange: (v) =>
-              setForm((p) => ({ ...p, employment_profile: v, existing_business_type: isNewProfile(v) ? "" : p.existing_business_type })),
+              setForm((p) => ({
+                ...p,
+                rayee_pathway: v,
+                // A profile this pathway does not take is chosen again (SNV, 2026-11-30).
+                employment_profile: PATHWAY_PROFILES[v]?.includes(p.employment_profile) ? p.employment_profile : "",
+                // Pathway 1: Youth in Work starts as Primary; it can be changed.
+                yiw_pathway: v === "pathway_1" ? "primary" : p.yiw_pathway,
+              })),
           })}
-          {pick("rayee_pathway", "RAYEE II pathway", { required: true, hint: PATHWAY_HELP })}
+          <Select
+            label="Employment profile"
+            required
+            value={form.employment_profile || undefined}
+            options={profileOptions}
+            onChange={(v) => {
+              setForm((p) => {
+                const fresh = isNewProfile(v);
+                // New and Re-entry start from 0: capital and revenue, still editable.
+                const zero = (x: string) => (fresh && x.trim() === "" ? "0" : x);
+                return {
+                  ...p,
+                  employment_profile: v,
+                  // New and Re-entry have no existing business type.
+                  existing_business_type: fresh ? "" : p.existing_business_type,
+                  ...Object.fromEntries(CAPITAL_PARTS.map((c) => [c.name, zero(p[c.name])])),
+                  baseline_revenue: zero(p.baseline_revenue),
+                };
+              });
+              touch("employment_profile");
+            }}
+            placeholder="Select"
+            hint={EMPLOYMENT_PROFILE_HELP}
+            error={errors.employment_profile}
+          />
           {number("baseline_revenue", existingEnterprise ? "Revenue of last 12 months (or since start) (ETB)" : "Baseline revenue (ETB)", {
             money: true,
-            hint: existingEnterprise ? "Sales over the last 12 months, or since it started if newer." : "Usually 0 for a new business.",
+            hint: existingEnterprise
+              ? "Sales over the last 12 months (or since it started, if newer), not one month."
+              : "Starts at 0 for a new business; change it if it already sold something.",
           })}
           {pick("yiw_pathway", "Youth in Work pathway", { required: true })}
           {existingEnterprise ? pick("existing_business_type", "Major existing business type", { hint: "Additional or Improved only." }) : null}
@@ -963,7 +1040,6 @@ function EnterpriseForm({
               ) : null}
             </>
           )}
-          {yesNo("is_model", "Model enterprise?")}
           {yesNo("in_eysla", "In an E-YSLA?", false, (v) =>
             setForm((p) => ({ ...p, in_eysla: v, clustering_name: v === "true" ? "" : p.clustering_name })),
           )}
@@ -987,8 +1063,6 @@ function EnterpriseForm({
               exclude={[...members, ...(form.owner ? [form.owner] : [])]}
               woreda={form.woreda}
             />
-            {number("hired_other_male", "Other hired men (not participants)", { required: true, hint: "0 if none." })}
-            {number("hired_other_female", "Other hired women (not participants)", { required: true, hint: "0 if none." })}
           </FormCard>
         )}
         <FormCard title="Contact">
@@ -1035,6 +1109,13 @@ function EnterpriseForm({
           />
           <Field label="Kebele" value={form.kebele} onChangeText={(v) => set("kebele", v)} autoCapitalize="words" />
           <GpsField value={form.gps} onChange={(g) => set("gps", g)} what="business" />
+        </FormCard>
+        {/* At the end of the form (SNV, Jacob, 2026-11-30). */}
+        <FormCard title="Status">
+          {change ? null : (
+            <Select label="Status" value={form.status} options={STATUSES} onChange={(v) => set("status", v)} />
+          )}
+          {yesNo("is_model", "Model enterprise?")}
         </FormCard>
       </FormStep>
     </FormScreen>
