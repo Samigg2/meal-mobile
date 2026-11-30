@@ -134,6 +134,9 @@ export const OTHER = "other";
  * (Ethiopic) letters. As the web's typed-language.ts.
  */
 export const ETHIOPIC = /[\u1200-\u139F\u2D80-\u2DDF\uAB00-\uAB2F]/;
+/** As a box is typed in: Amharic letters are dropped, so they are never typed (SNV, 2026-11-30). */
+export const englishLetters = (v: string) => v.replace(new RegExp(ETHIOPIC.source, "g"), "");
+
 const TYPED_FIELDS = [
   "first_name",
   "father_name",

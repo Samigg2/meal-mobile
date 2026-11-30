@@ -20,6 +20,7 @@ import {
   YES_NO,
   ageOn,
   isRealDate,
+  englishLetters,
   needsKebeleScan,
   subcategoriesOf,
   todayISO,
@@ -184,7 +185,7 @@ export function ParticipantFields({
             required
             editable={!fayidaLocked}
             value={form.first_name}
-            onChangeText={(v) => update("first_name", v.replace(/\s/g, ""))}
+            onChangeText={(v) => update("first_name", englishLetters(v.replace(/\s/g, "")))}
             autoCapitalize="words"
             onBlur={() => checkField("first_name")}
             error={errors.first_name}
@@ -194,7 +195,7 @@ export function ParticipantFields({
             required
             editable={!fayidaLocked}
             value={form.father_name}
-            onChangeText={(v) => update("father_name", v.replace(/\s/g, ""))}
+            onChangeText={(v) => update("father_name", englishLetters(v.replace(/\s/g, "")))}
             autoCapitalize="words"
             onBlur={() => checkField("father_name")}
             error={errors.father_name}
@@ -204,7 +205,7 @@ export function ParticipantFields({
             required
             editable={!fayidaLocked}
             value={form.grandfather_name}
-            onChangeText={(v) => update("grandfather_name", v.replace(/\s/g, ""))}
+            onChangeText={(v) => update("grandfather_name", englishLetters(v.replace(/\s/g, "")))}
             autoCapitalize="words"
             onBlur={() => checkField("grandfather_name")}
             error={errors.grandfather_name}
@@ -300,7 +301,7 @@ export function ParticipantFields({
               label="Other education level"
               required
               value={form.education_level_other}
-              onChangeText={(v) => update("education_level_other", v)}
+              onChangeText={(v) => update("education_level_other", englishLetters(v))}
               maxLength={100}
               placeholder="Say which"
               onBlur={() => checkField("education_level_other")}
@@ -357,7 +358,7 @@ export function ParticipantFields({
               label="Other impairment"
               required
               value={form.disability_other}
-              onChangeText={(v) => update("disability_other", v)}
+              onChangeText={(v) => update("disability_other", englishLetters(v))}
               onBlur={() => checkField("disability_other")}
               error={errors.disability_other}
             />
@@ -554,7 +555,7 @@ export function ParticipantFields({
             <Field
               label="Registration site"
               value={form.registration_site}
-              onChangeText={(v) => update("registration_site", v)}
+              onChangeText={(v) => update("registration_site", englishLetters(v))}
               placeholder="e.g. Mesho OSC, or At home"
             />
             <View style={styles.group}>
@@ -690,7 +691,7 @@ export function ParticipantFields({
                   label="Other reason"
                   required
                   value={form.inactive_reason_other}
-                  onChangeText={(v) => update("inactive_reason_other", v)}
+                  onChangeText={(v) => update("inactive_reason_other", englishLetters(v))}
                   maxLength={150}
                   placeholder="Say which"
                   onBlur={() => checkField("inactive_reason_other")}

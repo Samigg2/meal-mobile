@@ -499,7 +499,9 @@ function EnterpriseForm({
     // The pathway decides the employment profile (SNV, 2026-11-30).
     const allowed = PATHWAY_PROFILES[form.rayee_pathway];
     if (allowed && form.employment_profile && !allowed.includes(form.employment_profile))
-      found.employment_profile = "Not for this pathway: choose again";
+      found.rayee_pathway = isNewProfile(form.employment_profile)
+        ? "A New or Re-entry enterprise is on Pathway 1 or 3"
+        : "An Additional or Improved enterprise is on Pathway 2A, 2B or 3";
     if (form.started_business === "true") {
       if (!form.business_start_date) found.business_start_date = "Business start date is required";
       else if (form.business_start_date > todayISO())
@@ -641,10 +643,6 @@ function EnterpriseForm({
   if (done) return <SavedNotice queued={done === "queued"} what={change ? "change" : "enterprise"} another={!change} />;
 
   /** A single choice from Reference data. */
-  // The pathway decides the employment profiles offered (SNV, 2026-11-30).
-  const profileOptions = PATHWAY_PROFILES[form.rayee_pathway]
-    ? listOf.employment_profile.filter((o) => PATHWAY_PROFILES[form.rayee_pathway].includes(o.value))
-    : listOf.employment_profile;
   // "Other, please specify" under a list's Other (SNV, 2026-11-30, backend 0160).
   const otherBox = (key: OtherKey) =>
     form[key] === "other" ? (
@@ -721,12 +719,12 @@ function EnterpriseForm({
             "supported_by_other",
             "business_start_date",
             ...CAPITAL_PARTS.map((p) => p.name),
+            "employment_profile",
             "ownership_type_other",
             "premises_other",
             "formation_other",
             "baseline_revenue",
             "rayee_pathway",
-            "employment_profile",
             "yiw_pathway",
             "value_chain_function",
             "sub_business_types",
@@ -830,6 +828,30 @@ function EnterpriseForm({
           {otherBox("premises")}
           {pick("formation", "Formation")}
           {otherBox("formation")}
+          {/* Above Supported by (SNV, Jacob, 2026-11-30): it fills the pathway. */}
+          {pick("employment_profile", "Employment profile", {
+            required: true,
+            hint: EMPLOYMENT_PROFILE_HELP,
+            onChange: (v) =>
+              setForm((p) => {
+                const fresh = isNewProfile(v);
+                // New and Re-entry start from 0: capital and revenue, still editable.
+                const zero = (x: string) => (fresh && x.trim() === "" ? "0" : x);
+                // Defaults, still changeable (SNV, 2026-11-30): New / Re-entry ->
+                // Pathway 1 and Youth in Work Primary; Additional / Improved -> 2A.
+                const keep = PATHWAY_PROFILES[p.rayee_pathway]?.includes(v);
+                return {
+                  ...p,
+                  employment_profile: v,
+                  rayee_pathway: keep ? p.rayee_pathway : fresh ? "pathway_1" : "pathway_2a",
+                  yiw_pathway: fresh && !p.yiw_pathway ? "primary" : p.yiw_pathway,
+                  // New and Re-entry have no existing business type.
+                  existing_business_type: fresh ? "" : p.existing_business_type,
+                  ...Object.fromEntries(CAPITAL_PARTS.map((c) => [c.name, zero(p[c.name])])),
+                  baseline_revenue: zero(p.baseline_revenue),
+                };
+              }),
+          })}
           {pick("supported_by", "Establishment supported by", {
             required: true,
             onChange: (v) =>
@@ -882,37 +904,10 @@ function EnterpriseForm({
               setForm((p) => ({
                 ...p,
                 rayee_pathway: v,
-                // A profile this pathway does not take is chosen again (SNV, 2026-11-30).
-                employment_profile: PATHWAY_PROFILES[v]?.includes(p.employment_profile) ? p.employment_profile : "",
                 // Pathway 1: Youth in Work starts as Primary; it can be changed.
                 yiw_pathway: v === "pathway_1" ? "primary" : p.yiw_pathway,
               })),
           })}
-          <Select
-            label="Employment profile"
-            required
-            value={form.employment_profile || undefined}
-            options={profileOptions}
-            onChange={(v) => {
-              setForm((p) => {
-                const fresh = isNewProfile(v);
-                // New and Re-entry start from 0: capital and revenue, still editable.
-                const zero = (x: string) => (fresh && x.trim() === "" ? "0" : x);
-                return {
-                  ...p,
-                  employment_profile: v,
-                  // New and Re-entry have no existing business type.
-                  existing_business_type: fresh ? "" : p.existing_business_type,
-                  ...Object.fromEntries(CAPITAL_PARTS.map((c) => [c.name, zero(p[c.name])])),
-                  baseline_revenue: zero(p.baseline_revenue),
-                };
-              });
-              touch("employment_profile");
-            }}
-            placeholder="Select"
-            hint={EMPLOYMENT_PROFILE_HELP}
-            error={errors.employment_profile}
-          />
           {number("baseline_revenue", existingEnterprise ? "Revenue of last 12 months (or since start) (ETB)" : "Baseline revenue (ETB)", {
             money: true,
             hint: existingEnterprise
