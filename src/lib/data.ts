@@ -404,11 +404,18 @@ export interface DuplicateCheck {
   phone?: string;
   full_name?: string;
   date_of_birth?: string;
+  // No National ID: the same names, birth date and woreda only warn (SNV, 2026-12-01).
+  first_name?: string;
+  father_name?: string;
+  grandfather_name?: string;
+  woreda?: string;
 }
 
 export const checkParticipantDuplicate = (input: DuplicateCheck) =>
   api.post<{
     isDuplicate: boolean;
+    similar?: { id: string; participant_id: string; full_name: string } | null;
+    message?: string;
     match?: { id: string; participant_id: string; full_name: string } | null;
   }>("/participants/check-duplicate", input);
 

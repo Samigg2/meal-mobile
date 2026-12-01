@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { BadgeCheck, CircleCheck, ExternalLink } from "lucide-react-native";
 import { useRouter } from "expo-router";
@@ -12,7 +12,6 @@ import { useQueuedPayload } from "@/lib/field-form";
 import {
   EMPTY,
   fromRecord,
-  needsKebeleScan,
   newRef,
   splitName,
   STEP_FIELDS,
@@ -82,9 +81,34 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
   const settings = useSettings();
   const { data: lookups } = useLookups();
   // F01-1 / F01-13 (backend 0138): rules that depend on who registers.
+  const [similarSeen, setSimilarSeen] = useState("");
   const { can, isGlobalScope } = useAuth();
   const who = { mayAdminister: can("admin", "write"), national: isGlobalScope };
   const woredaListed = () => locations.woredasOf(form.zone).length > 0;
+
+  // The National ID checked against the register as soon as it is whole (SNV, 2026-12-01).
+  useEffect(() => {
+    const id = form.national_id;
+    if (id.length !== 12 && id.length !== 16) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      checkParticipantDuplicate({ national_id: id })
+        .then((dup) => {
+          if (live && dup.isDuplicate)
+            setErrors((prev) => ({
+              ...prev,
+              national_id: dup.match
+                ? `Already registered: ${dup.match.full_name} (${dup.match.participant_id})`
+                : "This National ID is already registered.",
+            }));
+        })
+        .catch(() => undefined);
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [form.national_id]);
 
   /** The web's rules for one field, shown when it is left or picked (not only on Save). */
   function checkField(key: keyof FormState, next: FormState = form) {
@@ -204,11 +228,8 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
 
     // New registrations are always active; only the edit screen deals with other statuses.
     const input = { ...toInput(form, clientRef), status: "active" as const };
-    // The Kebele ID scan goes with the record, as on the web (only when it is needed).
-    const photos: Omit<WaitingPhoto, "recordId">[] =
-      needsKebeleScan(form) && form.kebele_scan
-        ? [{ module: "participants", document_type: "kebele_id_scan", ...form.kebele_scan }]
-        : [];
+    // No Kebele ID scan any more (SNV, 2026-12-01).
+    const photos: Omit<WaitingPhoto, "recordId">[] = [];
     setSaving(true);
     setErrors({});
     try {
@@ -217,14 +238,23 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
       try {
         const dup = await checkParticipantDuplicate({
           national_id: input.national_id,
-          kebele_id: input.kebele_id,
           phone: input.phone,
           full_name: input.full_name,
           date_of_birth: input.date_of_birth,
+          first_name: form.first_name,
+          father_name: form.father_name,
+          grandfather_name: form.grandfather_name,
+          woreda: form.woreda,
         });
         if (dup.isDuplicate && dup.match) {
           setExisting({ id: dup.match.id, label: `${dup.match.full_name} · ${dup.match.participant_id}` });
           showErrors({ form: "This person appears to be registered already." });
+          return;
+        }
+        // No National ID, same names, birth date and woreda: a warning; Save again registers (SNV, 2026-12-01).
+        if (dup.similar && similarSeen !== dup.similar.id) {
+          setSimilarSeen(dup.similar.id);
+          showErrors({ form: `${dup.message ?? "Possibly already registered."} Tap Save again to register anyway.` });
           return;
         }
       } catch (err) {
@@ -289,7 +319,7 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
             : "Verified by Fayida. Empty fields were filled in from the ID record."}
         </Text>
       </View>
-    ) : form.national_id.length === 12 ? (
+    ) : form.national_id.length === 12 || form.national_id.length === 16 ? (
       <View style={styles.otpBox}>
         <Text style={styles.otpMessage}>
           Verify the ID on Fayida&apos;s page: the participant enters the ID and the code Fayida sends to their phone,
@@ -329,6 +359,7 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
           checkField={checkField}
           errors={errors}
           identitySlot={identitySlot}
+          fayidaLocked={!!verifiedId && verifiedId.id === form.national_id}
         />
       </ScrollView>
       <StickyFooter>

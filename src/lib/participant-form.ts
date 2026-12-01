@@ -182,9 +182,6 @@ export const PARTICIPANT_STATUSES = [
   { label: "Active", value: "active" },
   { label: "Inactive", value: "inactive" },
 ];
-/** A Kebele ID with no National ID: its scan is needed (the web's needsKebeleScan). */
-export const needsKebeleScan = (f: Pick<FormState, "has_fayida" | "national_id" | "kebele_id">) =>
-  (f.has_fayida === "no" || !f.national_id.trim()) && !!f.kebele_id.trim();
 /** F01-29, fixed on the server. */
 export const TARGET_STATUSES = [
   { label: "IDP", value: "idp" },
@@ -275,16 +272,14 @@ export function validate(
 
   // Identification
   if (register && !form.has_fayida) errors.has_fayida = "Say whether they have a Fayida ID.";
-  if (form.national_id.trim() && !/^\d{12}$/.test(form.national_id.trim())) {
-    errors.national_id = "A Fayida number has 12 digits.";
+  // The FAN (16 digits) or the FIN (12 digits) (SNV, 2026-12-01).
+  if (form.national_id.trim() && !/^(\d{12}|\d{16})$/.test(form.national_id.trim())) {
+    errors.national_id = "Type the FAN (16 digits) or the FIN (12 digits).";
   } else if (form.has_fayida === "yes" && blank(form.national_id)) {
-    errors.national_id = "Enter the Fayida number (FAN).";
+    errors.national_id = "Enter the FAN (16 digits) or the FIN (12 digits).";
   }
   if (who && form.has_fayida === "no" && !who.mayAdminister && who.storedHasFayida !== "no") {
     errors.has_fayida = NO_FAYIDA_MESSAGE;
-  }
-  if (blank(form.national_id) && blank(form.kebele_id)) {
-    errors.kebele_id = form.has_fayida === "no" ? "Enter the Kebele ID." : "Enter a National ID or a Kebele ID.";
   }
   for (const [key, label] of [
     ["first_name", "First name"],
@@ -325,7 +320,8 @@ export function validate(
   // Household
   if (register) {
     need("target_status", "Target status is required.");
-    if (!form.female_headed) errors.female_headed = "Answer Yes or No.";
+    // Women only: a man's household is not female-headed (SNV, 2026-12-01).
+    if (form.sex === "female" && !form.female_headed) errors.female_headed = "Answer Yes or No.";
     if (!form.has_dependents) errors.has_dependents = "Answer Yes or No.";
   }
   if (form.has_dependents === "yes") {
@@ -381,9 +377,6 @@ export function validate(
     errors.priority_3 = "Choose a sector not already chosen.";
   }
 
-  if (register && needsKebeleScan(form) && !form.kebele_scan) {
-    errors.kebele_scan = "Attach a photo or scan of the Kebele ID.";
-  }
   if (!register && form.status === "inactive") {
     if (blank(form.inactive_reason)) {
       if (who?.storedStatus !== "inactive") errors.inactive_reason = "Choose why they are inactive.";
@@ -416,7 +409,8 @@ export function toInput(form: FormState, clientRef?: string): Omit<ParticipantIn
     has_fayida: yesNo(form.has_fayida),
     // The number only when they said they have one; a Kebele ID otherwise.
     national_id: form.has_fayida === "no" ? undefined : text(form.national_id),
-    kebele_id: text(form.kebele_id),
+    // No Kebele ID any more (SNV, 2026-12-01).
+    kebele_id: undefined,
     labour_id: text(form.labour_id),
     first_name: form.first_name.trim(),
     father_name: form.father_name.trim(),
@@ -435,7 +429,7 @@ export function toInput(form: FormState, clientRef?: string): Omit<ParticipantIn
     disability_type_other:
       form.disability && form.disability_types.includes(OTHER) ? text(form.disability_other) : undefined,
     target_status: text(form.target_status) as ParticipantInput["target_status"],
-    female_headed: yesNo(form.female_headed),
+    female_headed: form.sex === "male" ? false : yesNo(form.female_headed),
     has_dependents: yesNo(form.has_dependents),
     dependents_count: dependents && form.dependents_count.trim() ? Number(form.dependents_count) : null,
     children_under_5: dependents && form.children_under_5.trim() ? Number(form.children_under_5) : null,
@@ -547,8 +541,6 @@ export const STEP_FIELDS: string[][] = [
   [
     "has_fayida",
     "national_id",
-    "kebele_id",
-    "kebele_scan",
     "labour_id",
     "first_name",
     "father_name",

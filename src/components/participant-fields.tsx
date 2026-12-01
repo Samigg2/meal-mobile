@@ -21,7 +21,6 @@ import {
   ageOn,
   isRealDate,
   englishLetters,
-  needsKebeleScan,
   subcategoriesOf,
   todayISO,
   yearsAgo,
@@ -113,7 +112,7 @@ export function ParticipantFields({
           {fayidaLocked ? (
             <>
               <Text style={styles.hint}>Verified with Fayida: the ID, names, date of birth and sex are not changed here.</Text>
-              <Field label="National ID (Fayida, FAN)" value={form.national_id} editable={false} />
+              <Field label="National ID (Fayida)" value={form.national_id} editable={false} />
             </>
           ) : (
           <>
@@ -131,12 +130,12 @@ export function ParticipantFields({
           {form.has_fayida !== "no" ? (
             <>
               <Field
-                label="National ID (Fayida, FAN)"
+                label="National ID (Fayida)"
                 required={form.has_fayida === "yes"}
                 value={form.national_id}
                 onChangeText={(v) => update("national_id", v.replace(/\D/g, ""))}
-                placeholder="12-digit number"
-                maxLength={12}
+                placeholder="FAN (16 digits) or FIN (12 digits)"
+                maxLength={16}
                 keyboardType="number-pad"
                 onBlur={() => checkField("national_id")}
                 error={errors.national_id}
@@ -146,33 +145,6 @@ export function ParticipantFields({
           ) : null}
           </>
           )}
-          <Field
-            label="Kebele ID"
-            required={form.has_fayida === "no"}
-            value={form.kebele_id}
-            onChangeText={(v) => update("kebele_id", v)}
-            placeholder="e.g. KB-2023-445"
-            autoCapitalize="characters"
-            hint={
-              form.has_fayida === "no"
-                ? editing
-                  ? "Its scan is added on the participant's record."
-                  : "Add a photo of it below."
-                : "Optional when the person has Fayida."
-            }
-            onBlur={() => checkField("kebele_id")}
-            error={errors.kebele_id}
-          />
-          {!editing && needsKebeleScan(form) ? (
-            <PhotoField
-              label="Kebele ID scan"
-              required
-              hint="A clear photo of the Kebele ID. With no connection it waits on this phone, encrypted."
-              value={form.kebele_scan}
-              onChange={(photo) => update("kebele_scan", photo, true)}
-              error={errors.kebele_scan}
-            />
-          ) : null}
           <Field
             label="JCMIS Labour ID"
             value={form.labour_id}
@@ -377,14 +349,16 @@ export function ParticipantFields({
             placeholder="IDP, returnee or neither"
             error={errors.target_status}
           />
-          <ChoiceRow<"yes" | "no">
-            label="Female-headed household?"
-            required
-            value={form.female_headed || undefined}
-            options={YES_NO}
-            onChange={(v) => update("female_headed", v, true)}
-            error={errors.female_headed}
-          />
+          {form.sex !== "male" ? (
+            <ChoiceRow<"yes" | "no">
+              label="Female-headed household?"
+              required
+              value={form.female_headed || undefined}
+              options={YES_NO}
+              onChange={(v) => update("female_headed", v, true)}
+              error={errors.female_headed}
+            />
+          ) : null}
           <ChoiceRow<"yes" | "no">
             label="Has dependents?"
             required
