@@ -7,7 +7,7 @@ import { GpsField } from "@/components/field-form";
 import { useRegionChoices } from "@/lib/region-lock";
 import { useLocations, useLookupOptions, useLookups, useSettings } from "@/lib/reference";
 import { useLeadFirms } from "@/lib/lead-firms";
-import { useClusters } from "@/lib/clusters";
+import { clusterForPlace, useClusters } from "@/lib/clusters";
 import { useAuth } from "@/lib/auth";
 import {
   EDUCATION_OTHER,
@@ -415,7 +415,9 @@ export function ParticipantFields({
               onChange={(v) => {
                 // A cluster covers one region: one chosen for another region goes.
                 const cluster = clusters.find((c) => c.value === form.organization_id);
-                const organization_id = cluster?.region && cluster.region !== v ? "" : form.organization_id;
+                const kept = cluster?.region && cluster.region !== v ? "" : form.organization_id;
+                // A region with one cluster decides it at once (0166).
+                const organization_id = chooseCluster ? clusterForPlace(clusters, v, "") || kept : kept;
                 const next = { ...form, region: v, zone: "", woreda: "", woreda_other: "", organization_id };
                 setForm(next);
                 checkField("region", next);
@@ -430,7 +432,15 @@ export function ParticipantFields({
                 value={form.zone}
                 options={zones}
                 onChange={(v) => {
-                  const next = { ...form, zone: v, woreda: "", woreda_other: "" };
+                  // The zone picks the cluster where a cluster lists it (0166, 2026-12-01).
+                  const byZone = chooseCluster ? clusterForPlace(clusters, form.region, v) : "";
+                  const next = {
+                    ...form,
+                    zone: v,
+                    woreda: "",
+                    woreda_other: "",
+                    organization_id: byZone || form.organization_id,
+                  };
                   setForm(next);
                   checkField("zone", next);
                 }}
@@ -470,7 +480,14 @@ export function ParticipantFields({
               onBlur={() => checkField("kebele")}
               error={errors.kebele}
             />
-            {chooseCluster ? (
+            {chooseCluster && clusterForPlace(clusters, form.region, form.zone) ? (
+              <Field
+                label="Cluster"
+                value={clusters.find((c) => c.value === form.organization_id)?.label ?? ""}
+                editable={false}
+                hint="From the region and zone."
+              />
+            ) : chooseCluster ? (
               <Select
                 label="Cluster"
                 required
@@ -478,7 +495,7 @@ export function ParticipantFields({
                 options={clusterOptions}
                 onChange={(v) => update("organization_id", v, true)}
                 placeholder={form.region ? "Select cluster" : "Select the region first"}
-                hint="The RAYEE II cluster for this region."
+                hint="No cluster lists this zone yet: choose it."
                 error={errors.organization_id}
               />
             ) : (
