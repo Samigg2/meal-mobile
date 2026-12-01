@@ -135,6 +135,16 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
     setIdError(null);
     setChecking(true);
     try {
+      // Already registered: stop here, no trip to Fayida (2026-12-01, the user).
+      const dup = await checkParticipantDuplicate({ national_id: form.national_id }).catch(() => null);
+      if (dup?.isDuplicate) {
+        const message = dup.match
+          ? `Already registered: ${dup.match.full_name} (${dup.match.participant_id})`
+          : "This National ID is already registered.";
+        setErrors((prev) => ({ ...prev, national_id: message }));
+        setIdError(message);
+        return;
+      }
       const res = await checkWithFayida("staff", form.national_id || undefined);
       const proved = res.data.national_id;
       if (proved && proved !== form.national_id) {
@@ -319,7 +329,9 @@ function RegistrationForm({ initial, initialRef, queuedId }: { initial: FormStat
             : "Verified by Fayida. Empty fields were filled in from the ID record."}
         </Text>
       </View>
-    ) : form.national_id.length === 12 || form.national_id.length === 16 ? (
+    ) : (form.national_id.length === 12 || form.national_id.length === 16) &&
+      !errors.national_id?.startsWith("Already registered") &&
+      errors.national_id !== "This National ID is already registered." ? (
       <View style={styles.otpBox}>
         <Text style={styles.otpMessage}>
           Verify the ID on Fayida&apos;s page: the participant enters the ID and the code Fayida sends to their phone,
