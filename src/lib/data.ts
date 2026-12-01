@@ -432,6 +432,8 @@ export type ParticipantFilters = {
   review_status?: "approved";
   /** Only people in no active enterprise (the member picker, 2026-11-25). */
   no_enterprise?: "yes";
+  /** Self or Wage (enterprise pickers, SNV 2026-12-01). */
+  employment_preference?: "self" | "wage";
 };
 
 export type ParticipantPage = {

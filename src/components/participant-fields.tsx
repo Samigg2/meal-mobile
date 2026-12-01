@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { Heart, Home, IdCard, MapPin, ShieldCheck, Sprout, User } from "lucide-react-native";
 import { Badge, ChoiceRow, ErrorText, Field, Section, Select, Text, Toggle } from "@/components/ui";
 import { DateField, formatDate } from "@/components/date-picker";
-import { GpsField, PhotoField } from "@/components/field-form";
+import { GpsField } from "@/components/field-form";
 import { useRegionChoices } from "@/lib/region-lock";
 import { useLocations, useLookupOptions, useLookups, useSettings } from "@/lib/reference";
 import { useLeadFirms } from "@/lib/lead-firms";

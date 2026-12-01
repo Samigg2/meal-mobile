@@ -462,6 +462,17 @@ function EnterpriseForm({
   const certificateKind = certificateFor(form.registration_status);
   const newEnterprise = isNewProfile(form.employment_profile);
   const existingEnterprise = isExistingProfile(form.employment_profile);
+  // The pathway limits the profiles offered (SNV, 2026-12-01).
+  const profileOptions = PATHWAY_PROFILES[form.rayee_pathway]
+    ? listOf.employment_profile.filter((o) => PATHWAY_PROFILES[form.rayee_pathway].includes(o.value))
+    : listOf.employment_profile;
+  // The contact person is the leader or a member, with the phone they registered.
+  const [phones, setPhones] = useState<Record<string, string>>({});
+  const rememberPhone = (p: { id: string; phone?: string | null }) =>
+    setPhones((prev) => (p.phone ? { ...prev, [p.id]: p.phone } : prev));
+  const contactOptions = [form.owner, ...form.member_ids.filter((m) => m !== form.owner)]
+    .filter(Boolean)
+    .map((id) => ({ value: id, label: `${form.names[id] ?? "Participant"}${id === form.owner ? " (Leader)" : ""}` }));
   const sizeRange = SIZE_RANGE[form.enterprise_size];
   const members = form.member_ids.filter((id) => id !== form.owner);
   const memberCount = members.length + (form.owner ? 1 : 0);
@@ -499,9 +510,15 @@ function EnterpriseForm({
     // The pathway decides the employment profile (SNV, 2026-11-30).
     const allowed = PATHWAY_PROFILES[form.rayee_pathway];
     if (allowed && form.employment_profile && !allowed.includes(form.employment_profile))
-      found.rayee_pathway = isNewProfile(form.employment_profile)
-        ? "A New or Re-entry enterprise is on Pathway 1 or 3"
-        : "An Additional or Improved enterprise is on Pathway 2A, 2B or 3";
+      found.employment_profile =
+        form.rayee_pathway === "pathway_1"
+          ? "Pathway 1 is for a New or Re-entry enterprise"
+          : "Pathways 2A and 2B are for an Additional or Improved enterprise";
+    if (form.rayee_pathway === "pathway_1" && form.baseline_revenue.trim() !== "" && Number(form.baseline_revenue) !== 0)
+      found.baseline_revenue = "On Pathway 1 the revenue is 0 (a new business)";
+    // The contact person is the leader or a member (SNV, 2026-12-01).
+    if (form.contact && form.contact !== form.owner && !form.member_ids.includes(form.contact))
+      found.contact = "The contact person is the leader or one of the members";
     if (form.started_business === "true") {
       if (!form.business_start_date) found.business_start_date = "Business start date is required";
       else if (form.business_start_date > todayISO())
@@ -690,7 +707,7 @@ function EnterpriseForm({
       error={errors[key]}
     />
   );
-  const number = (key: keyof Form, label: string, opts: { hint?: string; required?: boolean; money?: boolean } = {}) => (
+  const number = (key: keyof Form, label: string, opts: { hint?: string; required?: boolean; money?: boolean; locked?: boolean } = {}) => (
     <Field
       label={label}
       required={opts.required}
@@ -698,6 +715,7 @@ function EnterpriseForm({
       onChangeText={(v) => set(key, v.replace(opts.money ? /[^\d.]/g : /\D/g, "") as never)}
       onBlur={() => touch(key)}
       keyboardType={opts.money ? "decimal-pad" : "number-pad"}
+      editable={!opts.locked}
       hint={opts.hint}
       error={errors[key]}
     />
@@ -729,7 +747,7 @@ function EnterpriseForm({
             "value_chain_function",
             "sub_business_types",
           ],
-          ["owner", "enterprise_size", "member_ids", "phone", "email"],
+          ["owner", "enterprise_size", "member_ids", "contact", "phone", "email"],
           ["region", "zone", "woreda", "status", "is_model"],
         ],
         check: live.checkStep,
@@ -828,30 +846,39 @@ function EnterpriseForm({
           {otherBox("premises")}
           {pick("formation", "Formation")}
           {otherBox("formation")}
-          {/* Above Supported by (SNV, Jacob, 2026-11-30): it fills the pathway. */}
-          {pick("employment_profile", "Employment profile", {
+          {/* Pathway first, then the profile it allows (SNV, does.txt 2026-12-01). */}
+          {pick("rayee_pathway", "RAYEE II pathway", {
             required: true,
-            hint: EMPLOYMENT_PROFILE_HELP,
+            hint: PATHWAY_HELP,
             onChange: (v) =>
-              setForm((p) => {
-                const fresh = isNewProfile(v);
-                // New and Re-entry start from 0: capital and revenue, still editable.
-                const zero = (x: string) => (fresh && x.trim() === "" ? "0" : x);
-                // Defaults, still changeable (SNV, 2026-11-30): New / Re-entry ->
-                // Pathway 1 and Youth in Work Primary; Additional / Improved -> 2A.
-                const keep = PATHWAY_PROFILES[p.rayee_pathway]?.includes(v);
-                return {
-                  ...p,
-                  employment_profile: v,
-                  rayee_pathway: keep ? p.rayee_pathway : fresh ? "pathway_1" : "pathway_2a",
-                  yiw_pathway: fresh && !p.yiw_pathway ? "primary" : p.yiw_pathway,
-                  // New and Re-entry have no existing business type.
-                  existing_business_type: fresh ? "" : p.existing_business_type,
-                  ...Object.fromEntries(CAPITAL_PARTS.map((c) => [c.name, zero(p[c.name])])),
-                  baseline_revenue: zero(p.baseline_revenue),
-                };
-              }),
+              setForm((p) => ({
+                ...p,
+                rayee_pathway: v,
+                // A profile this pathway does not take is chosen again.
+                employment_profile: PATHWAY_PROFILES[v]?.includes(p.employment_profile) ? p.employment_profile : "",
+                // Pathway 1: Youth in Work starts as Primary (changeable); revenue 0, locked.
+                yiw_pathway: v === "pathway_1" ? "primary" : p.yiw_pathway,
+                baseline_revenue: v === "pathway_1" ? "0" : p.rayee_pathway === "pathway_1" ? "" : p.baseline_revenue,
+              })),
           })}
+          <Select
+            label="Employment profile"
+            required
+            value={form.employment_profile || undefined}
+            options={profileOptions}
+            onChange={(v) => {
+              setForm((p) => ({
+                ...p,
+                employment_profile: v,
+                // New and Re-entry have no existing business type.
+                existing_business_type: isNewProfile(v) ? "" : p.existing_business_type,
+              }));
+              touch("employment_profile");
+            }}
+            placeholder={form.rayee_pathway ? "Select" : "Choose the pathway first"}
+            hint={EMPLOYMENT_PROFILE_HELP}
+            error={errors.employment_profile}
+          />
           {pick("supported_by", "Establishment supported by", {
             required: true,
             onChange: (v) =>
@@ -897,22 +924,15 @@ function EnterpriseForm({
           />
         </FormCard>
         <FormCard title="Pathways & value chain">
-          {pick("rayee_pathway", "RAYEE II pathway", {
-            required: true,
-            hint: PATHWAY_HELP,
-            onChange: (v) =>
-              setForm((p) => ({
-                ...p,
-                rayee_pathway: v,
-                // Pathway 1: Youth in Work starts as Primary; it can be changed.
-                yiw_pathway: v === "pathway_1" ? "primary" : p.yiw_pathway,
-              })),
-          })}
           {number("baseline_revenue", existingEnterprise ? "Revenue of last 12 months (or since start) (ETB)" : "Baseline revenue (ETB)", {
             money: true,
-            hint: existingEnterprise
-              ? "Sales over the last 12 months (or since it started, if newer), not one month."
-              : "Starts at 0 for a new business; change it if it already sold something.",
+            locked: form.rayee_pathway === "pathway_1",
+            hint:
+              form.rayee_pathway === "pathway_1"
+                ? "Pathway 1 is a new business: 0."
+                : existingEnterprise
+                  ? "Sales over the last 12 months (or since it started, if newer), not one month."
+                  : "If it already sold something, the sales so far.",
           })}
           {pick("yiw_pathway", "Youth in Work pathway", { required: true })}
           {existingEnterprise ? pick("existing_business_type", "Major existing business type", { hint: "Additional or Improved only." }) : null}
@@ -968,23 +988,25 @@ function EnterpriseForm({
             label="Name of the leader"
             required
             single
-            hint="An approved participant. The lead counts as a member."
+            hint="A self-employment seeker. The lead counts as a member."
+            employment="self"
+            youthOnly={!existingEnterprise}
             selected={form.owner ? [form.owner] : []}
             names={form.names}
             onChange={(ids, names) => {
               setForm((p) => ({ ...p, owner: ids[0] ?? "", names, member_ids: p.member_ids.filter((m) => m !== ids[0]) }));
               touch("owner");
             }}
-            onPickRow={(p) =>
+            onPickRow={(p) => {
               setForm((prev) => ({
                 ...prev,
                 region: prev.region || p.region || "",
                 zone: prev.zone || p.zone || "",
                 woreda: prev.woreda || p.woreda || "",
                 kebele: prev.kebele || p.kebele || "",
-                phone: prev.phone || localPhone(p.phone),
-              }))
-            }
+              }));
+              rememberPhone(p);
+            }}
             woreda={form.woreda}
             error={errors.owner}
           />
@@ -1018,7 +1040,10 @@ function EnterpriseForm({
                   <PeoplePicker
                     label="Members"
                     required
-                    hint="People in no other active enterprise. Counts and -led answers are worked out."
+                    hint="Self-employment seekers in no other active enterprise. Counts and -led answers are worked out."
+                    employment="self"
+                    youthOnly={!existingEnterprise}
+                    onPickRow={rememberPhone}
                     selected={members}
                     names={form.names}
                     onChange={(ids, names) => {
@@ -1051,7 +1076,9 @@ function EnterpriseForm({
           <FormCard title="Hired workers at registration">
             <PeoplePicker
               label="Hired participants"
-              hint="Participants paid by the enterprise who are not members. Optional."
+              hint="Wage-seekers paid by the enterprise who are not members. Optional."
+              employment="wage"
+              youthOnly={!existingEnterprise}
               selected={form.hired_ids}
               names={form.names}
               onChange={(ids, names) => setForm((p) => ({ ...p, hired_ids: ids, names }))}
@@ -1061,15 +1088,18 @@ function EnterpriseForm({
           </FormCard>
         )}
         <FormCard title="Contact">
-          <PeoplePicker
+          <Select
             label="Contact person"
-            single
-            hint="A registered participant."
-            selected={form.contact ? [form.contact] : []}
-            names={form.names}
-            onChange={(ids, names) => setForm((p) => ({ ...p, contact: ids[0] ?? "", names }))}
-            onPickRow={(p) => setForm((prev) => ({ ...prev, phone: prev.phone || localPhone(p.phone) }))}
-            woreda={form.woreda}
+            value={form.contact || undefined}
+            options={contactOptions}
+            onChange={(id) => {
+              // The contact person's own phone, not the leader's (SNV, 2026-12-01); still editable.
+              setForm((p) => ({ ...p, contact: id, phone: phones[id] ? localPhone(phones[id]) : p.phone }));
+              touch("contact");
+            }}
+            placeholder={contactOptions.length ? "Select" : "Pick the leader and members first"}
+            hint="The leader or one of the members; their phone fills the Telephone."
+            error={errors.contact}
           />
           {pick("contact_role", "Role")}
           <Field

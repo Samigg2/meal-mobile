@@ -35,6 +35,8 @@ export function PeoplePicker({
   noEnterprise = false,
   onPickRow,
   error,
+  employment,
+  youthOnly = true,
 }: {
   label: string;
   required?: boolean;
@@ -55,6 +57,10 @@ export function PeoplePicker({
   /** The row of the person just picked (the lead fills the place and phone, as on the web). */
   onPickRow?: (p: ParticipantRow) => void;
   error?: string | null;
+  /** Only Self- or Wage-employment seekers (enterprise members / hired workers, SNV 2026-12-01). */
+  employment?: "self" | "wage";
+  /** Youth only; people over 35 are only in existing enterprises (SNV, 2026-12-01). */
+  youthOnly?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
@@ -66,7 +72,7 @@ export function PeoplePicker({
   const listing = !single || selected.length === 0;
 
   const { data, isFetching } = useQuery({
-    queryKey: ["people-picker", term, term ? "" : (woreda ?? ""), noEnterprise],
+    queryKey: ["people-picker", term, term ? "" : (woreda ?? ""), noEnterprise, employment, youthOnly],
     enabled: listing && !full,
     placeholderData: keepPreviousData,
     queryFn: async (): Promise<{ rows: ParticipantRow[]; offline: boolean }> => {
@@ -77,6 +83,8 @@ export function PeoplePicker({
           woreda: place,
           review_status: "approved",
           no_enterprise: noEnterprise ? "yes" : undefined,
+          employment_preference: employment,
+          is_youth: youthOnly ? "yes" : undefined,
           limit: PICK_LIMIT,
         });
         return { rows: page.rows, offline: false };
@@ -84,7 +92,12 @@ export function PeoplePicker({
         if (!shouldQueue(err)) throw err;
         const local = await participantsCopy.query({
           term: term || undefined,
-          where: { review_status: "approved", ...(place ? { woreda: place } : {}) },
+          where: {
+            review_status: "approved",
+            ...(place ? { woreda: place } : {}),
+            ...(employment ? { employment_preference: employment } : {}),
+            ...(youthOnly ? { is_youth: true } : {}),
+          },
           limit: PICK_LIMIT,
         });
         return { rows: local.rows, offline: true };
