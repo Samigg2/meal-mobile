@@ -566,6 +566,7 @@ export function ParticipantFields({
               value={form.lead_firm_id}
               options={leadFirms}
               onChange={(v) => update("lead_firm_id", v)}
+              search
               placeholder={leadFirmsLoading ? "Loading…" : leadFirms.length ? "Select lead firm" : "No lead firm on this device"}
               disabled={leadFirms.length === 0}
               hint="Optional. Lead firms are registered under Institutions on the web."

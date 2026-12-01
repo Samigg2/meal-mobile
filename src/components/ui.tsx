@@ -473,6 +473,7 @@ export function Select<T extends string>({
   error,
   hint,
   disabled,
+  search,
 }: {
   label: string;
   required?: boolean;
@@ -483,13 +484,15 @@ export function Select<T extends string>({
   error?: string | null;
   hint?: string;
   disabled?: boolean;
+  /** Always a search box, however short the list (the lead firm, 2026-12-01). */
+  search?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const selected = options.find((o) => o.value === value);
   // Long lists (zones, woredas) get a search box so a field officer is not
   // scrolling through hundreds of names.
-  const searchable = options.length > 8;
+  const searchable = search || options.length > 8;
   const shown = query.trim()
     ? options.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase()))
     : options;
