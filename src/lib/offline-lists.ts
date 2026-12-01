@@ -316,9 +316,17 @@ export function listCopy<T extends { id: string; updated_at?: string | null }>(
     const filter = parts.join(" AND ");
     const database = await db();
     // One extra row says whether there is a next page.
+    // People searched by name: first name, then father's, then grandfather's (SNV, 2026-12-01).
+    const starts = words ? `${escapeLike(words)}%` : null;
+    const rank = starts
+      ? `CASE WHEN lower(json_extract(data, '$.first_name')) LIKE ? ESCAPE '\\' THEN 0
+              WHEN lower(json_extract(data, '$.father_name')) LIKE ? ESCAPE '\\' THEN 1
+              WHEN lower(json_extract(data, '$.grandfather_name')) LIKE ? ESCAPE '\\' THEN 2
+              ELSE 3 END, `
+      : "";
     const found = await database.getAllAsync<{ data: string }>(
-      `SELECT data FROM register_rows WHERE ${filter} ORDER BY pos LIMIT ? OFFSET ?`,
-      [...params, limit + 1, offset],
+      `SELECT data FROM register_rows WHERE ${filter} ORDER BY ${rank}pos LIMIT ? OFFSET ?`,
+      [...params, ...(starts ? [starts, starts, starts] : []), limit + 1, offset],
     );
     const counted = withTotal
       ? ((
