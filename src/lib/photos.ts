@@ -92,6 +92,16 @@ export async function uploadPhoto(photo: WaitingPhoto): Promise<void> {
   if (photo.photoId) await (await db()).runAsync("DELETE FROM photos WHERE id = ?", [photo.photoId]);
 }
 
+/** A kept photo as a data URI, to send inside JSON (the training face check, 0165). */
+export async function photoDataUri(photo: KeptPhoto): Promise<string> {
+  return `data:${photo.mime || "image/jpeg"};base64,${await read(photo)}`;
+}
+
+/** Removes a kept photo once the server has it. */
+export async function forgetPhoto(photo: KeptPhoto): Promise<void> {
+  if (photo.photoId) await (await db()).runAsync("DELETE FROM photos WHERE id = ?", [photo.photoId]);
+}
+
 /**
  * Removes kept photos no waiting item refers to (`inUse`), older than an hour so
  * a form still being filled keeps its photo. `all`: every photo (sign-out, clear).

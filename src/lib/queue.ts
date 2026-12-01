@@ -1,6 +1,6 @@
 import { api, ApiError, getSessionUser } from "./api";
 import { db, open, seal } from "./device-store";
-import { dropUnusedPhotos, uploadPhoto, type WaitingPhoto } from "./photos";
+import { dropUnusedPhotos, forgetPhoto, photoDataUri, uploadPhoto, type KeptPhoto, type WaitingPhoto } from "./photos";
 import { timed } from "./timing";
 
 /**
@@ -19,6 +19,7 @@ export type QueuedKind =
   | "survey_response"
   | "survey_edit"
   | "training_attendance"
+  | "training_face"
   | "safeguarding"
   | "feedback"
   | "enterprise"
@@ -75,6 +76,8 @@ const ROUTES: Record<QueuedKind, Route> = {
   survey_response: { method: "post", path: () => "/surveys/responses", what: "Survey response", form: "/surveys/[id]" },
   survey_edit: { method: "patch", path: (id) => `/surveys/responses/${id}`, what: "Survey response change", form: "/surveys/[id]" },
   training_attendance: { method: "post", path: () => "/training/attendance", what: "Training attendance", form: "/training/[id]" },
+  // A trainee's live photo (0165): the photo travels as a data URI, read from the kept copy when sent.
+  training_face: { method: "post", path: () => "/training/face-checks", what: "Attendance photo", form: "/training/[id]" },
   safeguarding: { method: "post", path: () => "/safeguarding", what: "Safeguarding concern", form: "/safeguarding/new" },
   feedback: { method: "post", path: () => "/feedback", what: "Feedback", form: "/feedback/new" },
   enterprise: { method: "post", path: () => "/enterprises", what: "New enterprise", form: "/enterprises/new" },
@@ -134,7 +137,7 @@ export function formFor(item: QueuedItem): { pathname: string; params: Record<st
   const payload = item.payload as { _target?: string; template_id?: string; training_event_id?: string };
   const id = item.kind === "survey_response" || item.kind === "survey_edit"
     ? payload.template_id
-    : item.kind === "training_attendance"
+    : item.kind === "training_attendance" || item.kind === "training_face"
       ? payload.training_event_id
       : payload._target;
   // A change to a record opens the add form with `edit` (the record's id), filled in.
@@ -278,6 +281,12 @@ export async function updateQueued(id: string, label: string, payload: unknown):
  */
 export async function sendQueued(kind: QueuedKind, payload: unknown): Promise<unknown> {
   if (kind === "document_photo") return uploadPhoto(payload as WaitingPhoto);
+  if (kind === "training_face") {
+    const { photoId, mime, ...check } = payload as KeptPhoto & { photoId: string } & Record<string, unknown>;
+    const result = await api.post(ROUTES.training_face.path(""), { ...check, photo: await photoDataUri({ photoId, mime }) });
+    await forgetPhoto({ photoId, mime });
+    return result;
+  }
   const route = ROUTES[kind];
   const { _target, _photos, ...rest } = payload as {
     _target?: string;
