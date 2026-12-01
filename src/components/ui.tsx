@@ -249,12 +249,16 @@ export function StepBar({
 
 /* --------------------------------- inputs -------------------------------- */
 
+/** Ethiopic letters: the phone app is in English (SNV, 2026-12-01). */
+const ETHIOPIC_ALL = /[\u1200-\u139F\u2D80-\u2DDF\uAB00-\uAB2F]/g;
+
 export function Field({
   label,
   required,
   hint,
   error,
   leftIcon: LeftIcon,
+  anyScript,
   ...props
 }: TextInputProps & {
   label: string;
@@ -262,7 +266,16 @@ export function Field({
   hint?: string;
   error?: string | null;
   leftIcon?: LucideIcon;
+  /** Takes letters of any script (codes, the Amharic name from Fayida). */
+  anyScript?: boolean;
 }) {
+  // One typing language (SNV, 2026-12-01): the app is in English, so a text box
+  // drops Amharic letters as they are typed. Numbers, phones, emails and secrets are left alone.
+  const englishOnly =
+    !anyScript &&
+    !props.secureTextEntry &&
+    (props.keyboardType === undefined || props.keyboardType === "default");
+  const [dropped, setDropped] = useState(false);
   const [focused, setFocused] = useState(false);
   const [reveal, setReveal] = useState(false);
   const isSecret = !!props.secureTextEntry;
@@ -287,6 +300,15 @@ export function Field({
           autoCapitalize="none"
           autoCorrect={false}
           {...props}
+          onChangeText={
+            props.onChangeText
+              ? (v) => {
+                  const kept = englishOnly ? v.replace(ETHIOPIC_ALL, "") : v;
+                  setDropped(kept !== v);
+                  props.onChangeText!(kept);
+                }
+              : undefined
+          }
           secureTextEntry={isSecret && !reveal}
           onFocus={(e) => {
             setFocused(true);
@@ -308,7 +330,13 @@ export function Field({
           </Pressable>
         ) : null}
       </View>
-      {error ? <Text style={styles.fieldError}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
+      {error ? (
+        <Text style={styles.fieldError}>{error}</Text>
+      ) : dropped ? (
+        <Text style={styles.fieldError}>Type in English letters (the app is in English).</Text>
+      ) : hint ? (
+        <Text style={styles.hint}>{hint}</Text>
+      ) : null}
     </View>
   );
 }
