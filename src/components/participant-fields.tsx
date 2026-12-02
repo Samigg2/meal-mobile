@@ -134,7 +134,7 @@ export function ParticipantFields({
                 required={form.has_fayida === "yes"}
                 value={form.national_id}
                 onChangeText={(v) => update("national_id", v.replace(/\D/g, ""))}
-                placeholder="FAN (16 digits) or FIN (12 digits)"
+                placeholder="FAN (16 digits)"
                 maxLength={16}
                 keyboardType="number-pad"
                 onBlur={() => checkField("national_id")}

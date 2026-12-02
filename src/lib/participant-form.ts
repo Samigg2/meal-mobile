@@ -272,11 +272,11 @@ export function validate(
 
   // Identification
   if (register && !form.has_fayida) errors.has_fayida = "Say whether they have a Fayida ID.";
-  // The FAN (16 digits) or the FIN (12 digits) (SNV, 2026-12-01).
-  if (form.national_id.trim() && !/^(\d{12}|\d{16})$/.test(form.national_id.trim())) {
-    errors.national_id = "Type the FAN (16 digits) or the FIN (12 digits).";
+  // The FAN only, 16 digits (SNV, 2026-12-02).
+  if (form.national_id.trim() && !/^\d{16}$/.test(form.national_id.trim())) {
+    errors.national_id = "Type the FAN (16 digits).";
   } else if (form.has_fayida === "yes" && blank(form.national_id)) {
-    errors.national_id = "Enter the FAN (16 digits) or the FIN (12 digits).";
+    errors.national_id = "Enter the FAN (16 digits).";
   }
   if (who && form.has_fayida === "no" && !who.mayAdminister && who.storedHasFayida !== "no") {
     errors.has_fayida = NO_FAYIDA_MESSAGE;
