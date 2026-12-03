@@ -143,6 +143,20 @@ export interface BackgroundJobRow {
   finished_at: string | null;
 }
 
+export interface BdsFollowUpRow {
+  id: string;
+  organization_id: string | null;
+  created_by: string;
+  bds_service_id: string;
+  follow_up_date: string;
+  actions_provided: string;
+  enterprise_measures: string | null;
+  next_follow_up_date: string | null;
+  client_ref: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface BdsServiceRow {
   id: string;
   organization_id: string | null;
@@ -209,6 +223,42 @@ export interface BusinessPlanRow {
   review_notes: string | null;
   notes: string | null;
   custom: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  current_capacity: string | null;
+  cycle_length: string | null;
+  cycles_per_year: number | null;
+  selling_price_per_unit: number | null;
+  customer_reach: string | null;
+  main_contact: string | null;
+  financing_gap_note: string | null;
+  production_plan: string | null;
+  next_steps: string | null;
+}
+
+export interface CfrmMechanismRow {
+  id: string;
+  organization_id: string | null;
+  created_by: string;
+  name: string;
+  channel: string;
+  institution_id: string | null;
+  partner_type: string;
+  region: string;
+  zone: string | null;
+  woreda: string | null;
+  kebele: string | null;
+  focal_person: string | null;
+  date_established: string | null;
+  has_policy: boolean;
+  focal_person_trained: boolean;
+  awareness_sessions: boolean;
+  referral_pathway: boolean;
+  complaints_log: boolean;
+  functionality: string | null;
+  verified_on: string | null;
+  verified_by: string | null;
+  notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -358,6 +408,16 @@ export interface EmpowermentRecordRow {
   other_women_count: number;
 }
 
+export interface EnterpriseBatcheRow {
+  id: string;
+  organization_id: string | null;
+  created_by: string;
+  enterprise_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface EnterpriseCashEntryRow {
   id: string;
   organization_id: string | null;
@@ -375,6 +435,8 @@ export interface EnterpriseCashEntryRow {
   recorded_by: string | null;
   created_at: string;
   updated_at: string;
+  source_register: string | null;
+  source_id: string | null;
 }
 
 export interface EnterpriseFormationStepRow {
@@ -468,7 +530,7 @@ export interface EnterprisePerformanceRow {
   markets_count: number;
   products_count: number;
   main_markets: string | null;
-  data_source: string;
+  data_source: string | null;
   status: string;
   verified_by: string | null;
   verified_at: string | null;
@@ -526,6 +588,8 @@ export interface EnterprisePerformanceRow {
   old_kebele: string | null;
   old_latitude: number | null;
   old_longitude: number | null;
+  growth_checked_by: string | null;
+  growth_checked_at: string | null;
 }
 
 export interface EnterpriseProductionCostRow {
@@ -544,6 +608,7 @@ export interface EnterpriseProductionCostRow {
   supplier_notes: string | null;
   created_at: string;
   updated_at: string;
+  paid_on: string | null;
 }
 
 export interface EnterpriseProductionSaleRow {
@@ -561,6 +626,35 @@ export interface EnterpriseProductionSaleRow {
   unit_price: number | null;
   sales_amount: number | null;
   buyer_notes: string | null;
+  created_at: string;
+  updated_at: string;
+  payment_terms: string;
+  paid_on: string | null;
+}
+
+export interface EnterpriseSizeHistoryRow {
+  id: string;
+  enterprise_id: string;
+  size_from: string | null;
+  size_to: string;
+  members: number | null;
+  changed_on: string;
+  changed_by: string | null;
+  created_at: string;
+}
+
+export interface EnterpriseStockAdjustmentRow {
+  id: string;
+  organization_id: string | null;
+  created_by: string;
+  enterprise_id: string;
+  entry_date: string;
+  product: string;
+  unit: string | null;
+  batch: string | null;
+  quantity: number;
+  reason: string;
+  note: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -642,8 +736,9 @@ export interface EnterpriseRow {
   capital_grant: number | null;
   capital_in_kind: number | null;
   capital_other: number | null;
-  hired_other_male: number | null;
-  hired_other_female: number | null;
+  premises_other: string | null;
+  ownership_type_other: string | null;
+  formation_other: string | null;
 }
 
 export interface EvaluationRow {
@@ -751,6 +846,7 @@ export interface FeedbackRow {
   next_plan: string | null;
   reporter_satisfaction: string | null;
   days_to_close: number | null;
+  cfrm_id: string | null;
 }
 
 export interface FinancialServiceProviderRow {
@@ -851,6 +947,8 @@ export interface GovernanceEngagementRow {
   pwd_count: number;
   agenda: string | null;
   minutes_link: string | null;
+  action_plan: string | null;
+  sectors_present: string[];
 }
 
 export interface IndicatorTargetRow {
@@ -918,6 +1016,7 @@ export interface IndicatorRow {
   aggregation: string;
   custom_field_id: string | null;
   custom_measure: string | null;
+  age_groups: string | null;
 }
 
 export interface InstitutionRow {
@@ -1394,6 +1493,39 @@ export interface MaterialDistributionRow {
   recipient_contact_phone: string | null;
   distributed_by: string | null;
   authorized_by: string | null;
+  stock_id: string | null;
+  code: string;
+}
+
+export interface MaterialStockLosseRow {
+  id: string;
+  stock_id: string;
+  organization_id: string | null;
+  quantity: number;
+  reason: string;
+  lost_on: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MaterialStockRow {
+  id: string;
+  organization_id: string | null;
+  support_type: string;
+  other_support_type: string | null;
+  item_description: string;
+  unit: string | null;
+  other_unit: string | null;
+  unit_value: number | null;
+  quantity_received: number;
+  received_on: string;
+  delivery_note: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  given_to: string | null;
 }
 
 export interface MaterialSupportRow {
@@ -1424,6 +1556,7 @@ export interface MaterialSupportRow {
   reviewed_at: string | null;
   review_note: string | null;
   distribution_id: string;
+  given_quantity: number | null;
 }
 
 export interface NotificationSeenRow {
@@ -1441,6 +1574,16 @@ export interface OrganizationRow {
   created_at: string;
   updated_at: string;
   region: string | null;
+  zones: string[];
+}
+
+export interface ParticipantIdPhotoRow {
+  participant_id: string;
+  photo: string;
+  source: string;
+  organization_id: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ParticipantSavingRow {
@@ -1532,6 +1675,7 @@ export interface ParticipantRow {
   education_level_other: string | null;
   inactive_reason: string | null;
   inactive_reason_other: string | null;
+  priority_1_subcategory: string | null;
 }
 
 export interface PartnershipActivityRow {
@@ -1886,6 +2030,15 @@ export interface SbccActivityRow {
   evaluation_sample_size: number | null;
 }
 
+export interface ServiceProviderPlaceRow {
+  id: string;
+  service_provider_id: string;
+  region: string;
+  zone: string;
+  woreda: string;
+  created_at: string;
+}
+
 export interface ServiceProviderRow {
   id: string;
   organization_id: string | null;
@@ -1906,7 +2059,6 @@ export interface ServiceProviderRow {
   zone: string;
   woreda: string;
   kebele: string | null;
-  service_woredas: string[];
   agreement_start_date: string | null;
   agreement_end_date: string | null;
   agreement_signed_date: string | null;
@@ -1917,6 +2069,26 @@ export interface ServiceProviderRow {
   status: string;
   notes: string | null;
   custom: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupportNetworkBenefitRow {
+  id: string;
+  organization_id: string | null;
+  created_by: string;
+  member_id: string;
+  benefit_type: string;
+  benefit_date: string;
+  description: string | null;
+  placement_id: string | null;
+  enterprise_id: string | null;
+  loan_application_id: string | null;
+  savings_id: string | null;
+  status: string;
+  verified_by: string | null;
+  verified_at: string | null;
+  rejection_reason: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -2170,6 +2342,31 @@ export interface TrainingEventRow {
   lead_trainer_organisation: string | null;
   audience: string;
   value_chains: string[];
+  service_provider_id: string | null;
+  approval_status: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  approval_note: string | null;
+}
+
+export interface TrainingFaceCheckRow {
+  id: string;
+  training_event_id: string;
+  participant_id: string;
+  attendance_date: string;
+  photo: string;
+  latitude: number | null;
+  longitude: number | null;
+  captured_at: string;
+  status: string;
+  match_score: number | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  client_ref: string | null;
+  organization_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface TrainingOtherTraineeRow {
@@ -2253,10 +2450,10 @@ export interface WorkEnablingServiceRow {
   service_date: string;
   employment_type: string;
   service_provider_id: string | null;
-  notes: string | null;
   custom: Record<string, unknown>;
   created_at: string;
   updated_at: string;
+  batch_id: string;
 }
 
 export interface WorkplanActivityRow {
@@ -2453,7 +2650,6 @@ export interface YiwFollowUpRow {
   dw_honest_respected: boolean;
   dw_dignity: boolean;
   dw_satisfaction: boolean;
-  notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -2475,7 +2671,6 @@ export interface YouthInWorkRow {
   pathway: string;
   employment_nature: string;
   yiw_category: string;
-  notes: string | null;
   custom: Record<string, unknown>;
   created_at: string;
   updated_at: string;
