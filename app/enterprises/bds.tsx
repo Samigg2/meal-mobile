@@ -3,7 +3,6 @@ import { type ScrollView } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import { cachedFetch } from "@/lib/offline-cache";
 import { todayISO } from "@/lib/participant-form";
 import {
@@ -17,12 +16,12 @@ import {
 import { useLookupOptions } from "@/lib/reference";
 import { FormCard, FormScreen, SavedNotice } from "@/components/field-form";
 import { DateField } from "@/components/date-picker";
-import { ChoiceRow, Field, Loading, Select } from "@/components/ui";
+import { Field, Loading, Select } from "@/components/ui";
 
 /**
  * DMIS F02D: a business development service (BDS) an enterprise received,
- * recorded from its page. The provider is the signed-in staff member (the
- * default) or an LSP from the LSP register, kept on the phone for offline
+ * recorded from its page. The provider is an LSP from the LSP register
+ * (staff no longer give BDS, 2026-12-21), kept on the phone for offline
  * use. The server reads the enterprise's region, zone and woreda from its
  * record, so this works offline: it waits in the queue and is sent on the
  * next sync (client_ref: sent twice, saved once).
@@ -32,8 +31,7 @@ type BdsBody = {
   service_type: string;
   service_type_other?: string;
   service_date: string;
-  provider_kind: "staff" | "lsp";
-  staff_user_id?: string;
+  provider_kind: "lsp";
   service_provider_id?: string;
   actions_provided: string;
   enterprise_measures?: string;
@@ -42,20 +40,41 @@ type BdsBody = {
 };
 type QueuedBds = BdsBody & { _enterprise?: string };
 
-type Lsp = { id: string; provider_name: string; status: string };
+/** An LSP that may give BDS, as GET /bds-services/providers lists it (0259). */
+type Lsp = {
+  id: string;
+  provider_name: string;
+  status: string;
+  intervention_types: string[];
+  bds_service_types: string[];
+  agreement_start_date: string | null;
+  agreement_end_date: string | null;
+};
 
 /**
- * The LSPs to choose from, kept for offline use. Empty when this role may
- * not read the LSP register (or it was never downloaded).
+ * The LSPs that may give BDS, kept for offline use. Empty when it was never
+ * downloaded (or this role may not read BDS).
  */
 async function loadLsps(): Promise<Lsp[]> {
   try {
-    const rows = await cachedFetch("service-providers", () => api.get<Lsp[]>("/service-providers"));
-    return rows.filter((p) => p.status === "active");
+    return await cachedFetch("bds-providers", () => api.get<Lsp[]>("/bds-services/providers"));
   } catch (error) {
     if (error instanceof ApiError) return [];
     throw error;
   }
+}
+
+/**
+ * Whether the LSP may give this service on this day: the server's rule
+ * (bdsLspProblem). Active, registered for BDS, offers the type, its agreement
+ * (when its dates are recorded) covering the day.
+ */
+function lspFits(p: Lsp, type: string, date: string) {
+  if (p.status !== "active" || !(p.intervention_types ?? []).includes("bds")) return false;
+  if (type && !(p.bds_service_types ?? []).includes(type)) return false;
+  if (date && p.agreement_start_date && date < p.agreement_start_date) return false;
+  if (date && p.agreement_end_date && date > p.agreement_end_date) return false;
+  return true;
 }
 
 export default function RecordBds() {
@@ -86,22 +105,18 @@ function BdsForm({
 }) {
   const queryClient = useQueryClient();
   const scroll = useRef<ScrollView>(null);
-  const { user } = useAuth();
   const types = useLookupOptions("bds_services.service_type");
   const lsps = useQuery({ queryKey: ["bds-lsps"], queryFn: loadLsps });
   const [clientRef] = useState(() => initial?.client_ref ?? makeRef());
   const [type, setType] = useState(initial?.service_type ?? "");
   const [typeOther, setTypeOther] = useState(initial?.service_type_other ?? "");
   const [date, setDate] = useState(initial?.service_date ?? todayISO());
-  const [kind, setKind] = useState<"staff" | "lsp">(initial?.provider_kind ?? "staff");
   const [lsp, setLsp] = useState(initial?.service_provider_id ?? "");
   const [actions, setActions] = useState(initial?.actions_provided ?? "");
   const [measures, setMeasures] = useState(initial?.enterprise_measures ?? "");
   const [next, setNext] = useState(initial?.next_follow_up_date ?? "");
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<"sent" | "queued" | null>(null);
-  // Staff: whoever recorded it (kept from the queued copy when corrected later).
-  const staffId = initial?.staff_user_id ?? user?.id ?? "";
 
   const live = useLiveErrors(() => {
     const found: Errors = {};
@@ -110,8 +125,12 @@ function BdsForm({
     else if (type === "other" && !typeOther.trim()) found.service_type_other = "Say which service it was";
     if (!date) found.service_date = "Date is required";
     else if (date > todayISO()) found.service_date = "The date cannot be in the future";
-    if (kind === "staff" && !staffId) found.form = "Sign in again to record a service as staff.";
-    if (kind === "lsp" && !lsp) found.service_provider_id = "Choose the LSP who provided the service";
+    if (!lsp) found.service_provider_id = "Choose the LSP who provided the service";
+    else {
+      const picked = (lsps.data ?? []).find((p) => p.id === lsp);
+      if (picked && !lspFits(picked, type, date))
+        found.service_provider_id = "This LSP does not offer this service on this date: choose another";
+    }
     if (!actions.trim()) found.actions_provided = "Describe the actions or feedback provided";
     if (next && date && next < date) found.next_follow_up_date = "Cannot be before the service date";
     return found;
@@ -128,9 +147,8 @@ function BdsForm({
       service_type: type,
       service_type_other: type === "other" ? typeOther.trim() : undefined,
       service_date: date,
-      provider_kind: kind,
-      staff_user_id: kind === "staff" ? staffId : undefined,
-      service_provider_id: kind === "lsp" ? lsp : undefined,
+      provider_kind: "lsp",
+      service_provider_id: lsp,
       actions_provided: actions.trim(),
       enterprise_measures: measures.trim() || undefined,
       next_follow_up_date: next || undefined,
@@ -157,7 +175,10 @@ function BdsForm({
 
   if (done) return <SavedNotice queued={done === "queued"} what="BDS service" />;
 
-  const lspOptions = (lsps.data ?? []).map((p) => ({ label: p.provider_name, value: p.id }));
+  // The list follows the type and date chosen (0259).
+  const lspOptions = (lsps.data ?? [])
+    .filter((p) => lspFits(p, type, date) || p.id === lsp)
+    .map((p) => ({ label: p.provider_name, value: p.id }));
 
   return (
     <FormScreen ref={scroll} error={errors.form} saveTitle="Save the service" saving={saving} onSave={() => void handleSave()}>
@@ -201,32 +222,28 @@ function BdsForm({
         />
       </FormCard>
       <FormCard title="Provider">
-        <ChoiceRow
-          label="BDS service provider"
+        <Select
+          label="Service provider (LSP)"
           required
-          value={kind}
-          options={[
-            { label: "Me (staff)", value: "staff" },
-            { label: "LSP", value: "lsp" },
-          ]}
-          onChange={setKind}
+          value={lsp || undefined}
+          options={lspOptions}
+          onChange={(v) => {
+            setLsp(v);
+            live.touch("service_provider_id");
+          }}
+          placeholder={
+            lsps.isLoading
+              ? "Loading…"
+              : !type
+                ? "Choose the service type first"
+                : lspOptions.length
+                  ? "Select"
+                  : (lsps.data ?? []).length
+                    ? "No LSP offers this service on this date"
+                    : "No LSP available: connect once to load the list"
+          }
+          error={errors.service_provider_id}
         />
-        {kind === "lsp" ? (
-          <Select
-            label="Service provider (LSP)"
-            required
-            value={lsp || undefined}
-            options={lspOptions}
-            onChange={(v) => {
-              setLsp(v);
-              live.touch("service_provider_id");
-            }}
-            placeholder={
-              lsps.isLoading ? "Loading…" : lspOptions.length ? "Select" : "No LSP available: connect once to load the list"
-            }
-            error={errors.service_provider_id}
-          />
-        ) : null}
       </FormCard>
       <FormCard title="Follow-up">
         <Field

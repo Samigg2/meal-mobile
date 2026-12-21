@@ -832,15 +832,18 @@ export interface AttendanceInput {
 /* ------------------------- safeguarding & feedback ------------------------ */
 
 export const SAFEGUARDING_TYPES = [
-  { label: "Sexual exploitation", value: "sexual_exploitation" },
-  { label: "Abuse", value: "abuse" },
-  // The safeguarding tracker's incident types (migration 0127).
-  { label: "Physical abuse", value: "physical" },
-  { label: "Emotional abuse", value: "emotional" },
+  // The client's case types (backend migration 0266, 2026-12-21).
+  { label: "Physical abuse", value: "physical_abuse" },
+  { label: "Emotional abuse", value: "emotional_abuse" },
+  { label: "Sexual abuse", value: "sexual_abuse" },
+  { label: "Sexual harassment", value: "sexual_harassment" },
+  { label: "Exploitation", value: "exploitation" },
+  { label: "Cyber abuse", value: "cyber_abuse" },
+  { label: "Bullying and intimidation", value: "bullying_intimidation" },
   { label: "Harassment", value: "harassment" },
   { label: "Discrimination", value: "discrimination" },
-  { label: "Child safeguarding", value: "child_safeguarding" },
-  { label: "Fraud", value: "fraud" },
+  { label: "Child abuse", value: "child_abuse" },
+  { label: "Power misuse", value: "power_misuse" },
   { label: "Other", value: "other" },
 ] as const;
 export type SafeguardingType = (typeof SAFEGUARDING_TYPES)[number]["value"];
