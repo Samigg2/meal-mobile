@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getEnterprisePerformance,
+  getFollowUpContext,
   getFollowUpPrefill,
   listParticipantsPage,
   participantsCopy,
@@ -120,6 +121,7 @@ const TEXTS = [
   "market_expansion_type",
   "market_expansion_other",
   "market_expansion_how",
+  "change_reason",
 ] as const;
 type TextKey = (typeof TEXTS)[number] | YesNoKey;
 /** The form: text for each box ("" while empty, "true"/"false" for Yes/No), lists for multi-selects. */
@@ -267,6 +269,48 @@ function startFrom(prefill: FollowUpPrefill | null): Form {
   return { ...fill(emptyForm(), prefill.values as Record<string, unknown>), leadership_changed: "false" };
 }
 
+/** Option A: the classification compared with the last visit, and what needs a reason (the web's lib/enterprise-performance.ts). */
+const CHANGE_LABELS = {
+  registration_status: "Registration status",
+  enterprise_size: "Size",
+  rayee_pathway: "Pathway",
+  employment_profile: "Employment profile",
+  value_chains: "Value chains",
+  sub_business_types: "Sub business types",
+  value_chain_functions: "Value chain functions",
+} as const;
+type ChangeKey = keyof typeof CHANGE_LABELS;
+const REASON_LABELS = {
+  rayee_pathway: "pathway",
+  employment_profile: "employment profile",
+  value_chains: "value chains",
+  value_chain_functions: "value chain functions",
+} as const;
+const PATHWAY_PROFILES: Record<string, string[]> = {
+  pathway_1: ["new", "re_entry"],
+  pathway_2a: ["additional", "improved"],
+  pathway_2b: ["additional", "improved"],
+  pathway_3: ["new", "re_entry", "additional", "improved"],
+};
+const sameSet = (a: string[], b: string[]) =>
+  new Set(a).size === new Set(b).size && b.every((c) => a.includes(c));
+function changedSince(previous: Record<string, unknown> | null, f: Form): ChangeKey[] {
+  if (!previous) return [];
+  return (Object.keys(CHANGE_LABELS) as ChangeKey[]).filter((k) => {
+    const was = previous[k];
+    const now = f[k];
+    if (Array.isArray(now)) {
+      const before = Array.isArray(was) ? was.map(String) : [];
+      return before.length > 0 && now.length > 0 && !sameSet(before, now);
+    }
+    const before = was === null || was === undefined ? "" : String(was);
+    return before !== "" && now !== "" && before !== now;
+  });
+}
+/** The previous answer in words: the codes, readable enough on a phone ("pathway_1" as "pathway 1"). */
+const wasText = (v: unknown, _k: ChangeKey) =>
+  (Array.isArray(v) ? v : [v]).map((c) => String(c ?? "").replace(/_/g, " ")).join(", ");
+
 const yesNoOptions = [
   { label: "Yes", value: "true" },
   { label: "No", value: "false" },
@@ -306,6 +350,47 @@ function VisitForm({
   const interventions = useLookupOptions("work_enabling_services.category");
   const expansions = useLookupOptions("enterprise_performance.market_expansion_type");
   const [f, setF] = useState<Form>(initial);
+  // Option A (2026-12-22, the user; SNV: one participant, one enterprise): what
+  // the visit is checked and compared against. Unknown offline before it was opened.
+  const contextQuery = useQuery({
+    queryKey: ["enterprise-follow-up-context", enterpriseId],
+    queryFn: () => getFollowUpContext(enterpriseId),
+    retry: false,
+  });
+  const ctx = contextQuery.data;
+  const agro = ctx?.business_category === "agro_dealer";
+  const registeredChains = (ctx?.registration?.value_chains ?? []).map(String);
+  const chainKept = !!ctx && !agro && registeredChains.length > 0;
+  const previous: Record<string, unknown> | null = !ctx
+    ? null
+    : change
+      ? ((ctx.records
+          .filter(
+            (r) =>
+              r.id !== change.id &&
+              r.status !== "rejected" &&
+              r.enterprise_status &&
+              `${r.period_end}|${r.period_start}` < `${change.before.period_end}|${change.before.period_start}`,
+          )
+          .sort((a, b) => (a.period_end < b.period_end ? 1 : -1))[0] as unknown as Record<string, unknown> | undefined) ??
+        (ctx.registration as Record<string, unknown> | undefined) ??
+        null)
+      : ((ctx.prefill?.values as Record<string, unknown> | undefined) ??
+        (ctx.registration as Record<string, unknown> | undefined) ??
+        null);
+  const changes = changedSince(previous, f);
+  const why = changes
+    .filter((k) => k in REASON_LABELS)
+    .map((k) => REASON_LABELS[k as keyof typeof REASON_LABELS])
+    .join(" and ");
+  // A kept value chain is the registered one, whatever an older visit said.
+  useEffect(() => {
+    if (!chainKept) return;
+    setF((prev) =>
+      sameSet(prev.value_chains, registeredChains) ? prev : { ...prev, value_chains: registeredChains },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chainKept, registeredChains.join(",")]);
   const [clientRef] = useState(() => keptRef || makeRef());
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<"sent" | "queued" | null>(null);
@@ -341,6 +426,18 @@ function VisitForm({
       found.sub_business_types = "Choose at least one sub business type";
     if (!f.value_chain_functions.length)
       found.value_chain_functions = "Choose at least one value chain function";
+    // The registration rules again (Option A; the server checks the same).
+    const allowed = PATHWAY_PROFILES[f.rayee_pathway];
+    if (allowed && f.employment_profile && !allowed.includes(f.employment_profile))
+      found.employment_profile =
+        f.rayee_pathway === "pathway_1"
+          ? "Pathway 1 is for a New or Re-entry enterprise"
+          : "Pathways 2A and 2B are for an Additional or Improved enterprise";
+    if (ctx && !agro && f.value_chain_functions.length > 1 && f.employment_profile !== "improved")
+      found.value_chain_functions = "A New, Re-entry or Additional enterprise has one value chain function";
+    if (agro && f.registration_status && f.registration_status !== "formal")
+      found.registration_status = "An agro-dealer must be a Formal enterprise";
+    if (why && !f.change_reason.trim()) found.change_reason = `Say why the ${why} changed`;
     const sales = numberOf(f.revenue);
     if (f.revenue.trim() === "" || sales === undefined || !(sales >= 0))
       found.revenue = "Revenue is required and cannot be negative";
@@ -449,6 +546,8 @@ function VisitForm({
       market_expansion_type: text(f.market_expansion_type),
       market_expansion_other: f.market_expansion_type === "other" ? text(f.market_expansion_other) : null,
       market_expansion_how: text(f.market_expansion_how),
+      // Sent only when the phone knew what to compare with: else the server does not ask it.
+      ...(ctx ? { change_reason: why ? text(f.change_reason) : null } : {}),
     };
   }
 
@@ -609,7 +708,7 @@ function VisitForm({
         titles: ["Period & status", "Value chain", "Money & sales", "Leadership & contact", "Staff", "Support & markets"],
         fields: [
           ["period_start", "period_end", "enterprise_status", "status_reason", "enterprise_size", "rayee_pathway", "employment_profile"],
-          ["value_chains", "sub_business_types", "value_chain_functions"],
+          ["value_chains", "sub_business_types", "value_chain_functions", "change_reason"],
           ["revenue", "profit", "own_contribution_amount", "loan_amount", "grant_amount", "production_cycles", "sales_volume", "markets_count", "products_count"],
           ["leadership_changed", "contact_participant_id", "contact_phone", "contact_email"],
           ["employees_male", "employees_female", "employees_disability", "youth_employees_male", "youth_employees_female", "youth_employees_disability"],
@@ -660,6 +759,12 @@ function VisitForm({
             update({ enterprise_status: v, ...(STOPPED.includes(v) ? {} : { status_reason: "" }) }),
           )}
           {stopped ? box("status_reason", "Reason it is paused or stopped", { required: true, maxLength: 1000 }) : null}
+          {f.enterprise_status === "exited" ? (
+            <Text style={styles.note}>
+              Once this visit is verified, the enterprise becomes inactive. If its people start a new
+              business, register it as a new enterprise (Re-entry).
+            </Text>
+          ) : null}
           {pick("registration_status", "Registration status", registrations)}
           {pick("enterprise_size", "Enterprise size", sizes, true)}
           {yesNo("improved_business_plan", "Has an improved business plan?")}
@@ -669,9 +774,29 @@ function VisitForm({
       </FormStep>
       <FormStep index={1}>
         <FormCard title="Value chain">
-          {many("value_chains", "Current value chains", chains)}
+          {chainKept ? (
+            <View>
+              <Text style={[styles.label, { marginBottom: 4 }]}>Current value chain</Text>
+              <Text style={styles.value}>
+                {registeredChains.map((c) => chains.find((o) => o.value === c)?.label ?? c).join(", ")}
+              </Text>
+              <Text style={styles.note}>
+                To move to another value chain, set the status to Exited and register the new business.
+              </Text>
+            </View>
+          ) : (
+            many("value_chains", agro ? "Value chains it serves" : "Current value chains", chains)
+          )}
           {many("sub_business_types", "Sub business types", subTypes)}
           {many("value_chain_functions", "Value chain functions", functions)}
+          {changes.length ? (
+            <Text style={styles.note}>
+              {`Changed since the last visit: ${changes
+                .map((k) => `${CHANGE_LABELS[k]} (was ${wasText(previous?.[k], k)})`)
+                .join("; ")}.`}
+            </Text>
+          ) : null}
+          {why ? box("change_reason", `Why did the ${why} change?`, { required: true, multiline: true, maxLength: 1000 }) : null}
           {yesNo("additional_initial_package", "Additional initial package (different value chain)?")}
         </FormCard>
       </FormStep>
@@ -923,6 +1048,7 @@ const styles = StyleSheet.create({
   hint: { fontSize: 12, color: colors.muted, lineHeight: 17 },
   error: { fontSize: 12, color: colors.danger },
   note: { fontSize: 13, color: colors.muted, lineHeight: 19 },
+  value: { fontSize: 15, color: colors.text, marginBottom: 4 },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   chip: {
     paddingHorizontal: spacing.lg,

@@ -250,6 +250,24 @@ export const getFollowUpPrefill = (id: string) =>
     { secret: true },
   );
 
+/**
+ * What a visit is checked and compared against (Option A, 2026-12-22): the
+ * visits, what a new one starts from, the registration's classification and
+ * the business category (an agro-dealer may change the value chains it serves).
+ */
+export interface FollowUpContextData {
+  records: PerformanceVisit[];
+  prefill?: FollowUpPrefill;
+  registration?: Partial<FollowUpFields>;
+  business_category?: string | null;
+}
+export const getFollowUpContext = (id: string) =>
+  cachedFetch(
+    `enterprise-follow-up-context:${id}`,
+    () => api.get<FollowUpContextData>(`/enterprises/${id}/performance`),
+    { secret: true },
+  );
+
 /** An enterprise's visits (performance records), newest first, as the web's Performance panel shows them. */
 export const getEnterprisePerformance = (id: string) =>
   cachedFetch(
@@ -886,6 +904,10 @@ export interface FeedbackInput {
   // CFRM (0135): disability and RDP (returnee / displaced) status.
   reporter_disability?: boolean;
   reporter_rdp?: boolean;
+  /** Under the category (backend 0267): for major dissatisfaction, 4.1 or 4.2 (sensitive). */
+  subcategory?: string;
+  /** No name or phone is kept (backend 0267). */
+  reporter_anonymous?: boolean;
 }
 
 /* ------------------------------ enterprises ------------------------------ */
@@ -997,6 +1019,8 @@ export interface PerformanceInput {
   market_expansion_type?: string | null;
   market_expansion_other?: string | null;
   market_expansion_how?: string | null;
+  /** Why the pathway, profile, value chains or functions changed (backend 0268). Not sent by a phone that cannot know. */
+  change_reason?: string | null;
 }
 
 /* -------------------------------- finance -------------------------------- */

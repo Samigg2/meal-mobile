@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { type ScrollView } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -10,7 +10,7 @@ import {
 } from "@/lib/data";
 import type { FeedbackRow } from "@/lib/types";
 import { PHONE_RE, todayISO } from "@/lib/participant-form";
-import { useLookupOptions } from "@/lib/reference";
+import { useLookupOptions, useLookups } from "@/lib/reference";
 import {
   changedValues,
   errorsFrom,
@@ -99,6 +99,8 @@ function rowToInitial(r: FeedbackRow): FeedbackInput {
     // CFRM (0135)
     reporter_disability: x.reporter_disability === true,
     reporter_rdp: x.reporter_rdp === true,
+    subcategory: text("subcategory"),
+    reporter_anonymous: x.reporter_anonymous === true,
   };
 }
 
@@ -120,12 +122,25 @@ function FeedbackForm({
   const priorities = useLookupOptions("feedback.priority");
   const sexes = useLookupOptions("feedback.reporter_sex");
   const referrals = useLookupOptions("feedback.referred_to");
+  const { data: lookups } = useLookups();
   const [type, setType] = useState<FeedbackType | undefined>(
     initial?.feedback_type,
   );
   // Chosen on purpose, like the web: Next stays on this step until it is (12Beforeend).
   const [source, setSource] = useState(initial?.source ?? "");
   const [category, setCategory] = useState(initial?.category ?? "");
+  // The client's sub-categories (backend 0267), under the chosen category.
+  const [subcategory, setSubcategory] = useState(initial?.subcategory ?? "");
+  const subcategories = useMemo(
+    () =>
+      (lookups?.["feedback.subcategory"] ?? [])
+        .filter((v) => v.active !== false && v.parent_code === category)
+        .map((v) => ({ label: v.label, value: v.code })),
+    [lookups, category],
+  );
+  const [anonymous, setAnonymous] = useState(
+    initial?.reporter_anonymous ?? false,
+  );
   const [priority, setPriority] = useState(initial?.priority ?? "medium");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [received, setReceived] = useState(
@@ -167,6 +182,8 @@ function FeedbackForm({
     if (sources.length > 0 && !source) found.source = "Choose the channel";
     if (!type) found.feedback_type = "Choose the complaint or feedback type";
     if (!description.trim()) found.description = "Description is required";
+    if (subcategories.length > 0 && !subcategory)
+      found.subcategory = "Choose the sub-category";
     if (
       years !== undefined &&
       (!Number.isInteger(years) || years < 0 || years > 120)
@@ -190,11 +207,14 @@ function FeedbackForm({
       description: description.trim(),
       received_date: received,
       category: category || undefined,
+      subcategory:
+        subcategories.length > 0 ? subcategory || undefined : undefined,
+      reporter_anonymous: anonymous,
       priority,
-      reporter_name: name.trim() || undefined,
+      reporter_name: anonymous ? undefined : name.trim() || undefined,
       reporter_sex: sex || undefined,
       reporter_age: years,
-      reporter_contact: cleanPhone || undefined,
+      reporter_contact: anonymous ? undefined : cleanPhone || undefined,
       response_wanted: wantsAnswer,
       referred_to: referredTo.trim() || undefined,
       region: place.region || undefined,
@@ -304,12 +324,19 @@ function FeedbackForm({
           title="Who raised it"
           hint="All optional: a person may stay anonymous."
         >
-          <Field
-            label="Reporter name"
-            value={name}
-            onChangeText={setName}
-            autoCapitalize="words"
+          <Toggle
+            label="Report anonymously"
+            value={anonymous}
+            onChange={setAnonymous}
           />
+          {!anonymous ? (
+            <Field
+              label="Reporter name"
+              value={name}
+              onChangeText={setName}
+              autoCapitalize="words"
+            />
+          ) : null}
           {sexes.length > 0 ? (
             <Select
               label="Sex"
@@ -327,15 +354,17 @@ function FeedbackForm({
             keyboardType="number-pad"
             error={errors.reporter_age}
           />
-          <Field
-            label="Phone"
-            value={phone}
-            onChangeText={setPhone}
-            onBlur={() => live.touch("reporter_contact")}
-            keyboardType="phone-pad"
-            hint="Only if they agree to be called back."
-            error={errors.reporter_contact}
-          />
+          {!anonymous ? (
+            <Field
+              label="Phone"
+              value={phone}
+              onChangeText={setPhone}
+              onBlur={() => live.touch("reporter_contact")}
+              keyboardType="phone-pad"
+              hint="Only if they agree to be called back."
+              error={errors.reporter_contact}
+            />
+          ) : null}
           {/* CFRM (0135) */}
           <Toggle
             label="Has a disability"
@@ -376,8 +405,26 @@ function FeedbackForm({
               label="Category (topic)"
               value={category || undefined}
               options={categories}
-              onChange={setCategory}
+              onChange={(v) => {
+                setCategory(v);
+                setSubcategory("");
+              }}
               placeholder="Select"
+            />
+          ) : null}
+          {subcategories.length > 0 ? (
+            <Select
+              label="Sub-category"
+              required
+              value={subcategory || undefined}
+              options={subcategories}
+              onChange={(v) => {
+                setSubcategory(v);
+                live.touch("subcategory");
+              }}
+              placeholder="Select"
+              hint="Categories 5 and 6, and 4.2, are sensitive: they go to Safeguarding."
+              error={errors.subcategory}
             />
           ) : null}
           <Field
