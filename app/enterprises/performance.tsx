@@ -101,6 +101,8 @@ const TEXTS = [
   "enterprise_status",
   "status_reason",
   "registration_status",
+  // A Formal enterprise's TIN (2026-12-25, as the web).
+  "tin_number",
   "enterprise_size",
   "rayee_pathway",
   "employment_profile",
@@ -346,7 +348,6 @@ function VisitForm({
   const chains = useLookupOptions("enterprises.value_chain");
   const subTypes = useLookupOptions("enterprises.sub_business_types");
   const functions = useLookupOptions("enterprises.value_chain_function");
-  const roles = useLookupOptions("enterprises.contact_role");
   const interventions = useLookupOptions("work_enabling_services.category");
   const expansions = useLookupOptions("enterprise_performance.market_expansion_type");
   const [f, setF] = useState<Form>(initial);
@@ -359,6 +360,8 @@ function VisitForm({
   });
   const ctx = contextQuery.data;
   const agro = ctx?.business_category === "agro_dealer";
+  // The value chain is the registered one and is not changed at a visit (confirmed
+  // 2026-12-25, as the web): to move, the enterprise exits and the new business registers.
   const registeredChains = (ctx?.registration?.value_chains ?? []).map(String);
   const chainKept = !!ctx && !agro && registeredChains.length > 0;
   const previous: Record<string, unknown> | null = !ctx
@@ -379,11 +382,22 @@ function VisitForm({
         (ctx.registration as Record<string, unknown> | undefined) ??
         null);
   const changes = changedSince(previous, f);
-  const why = changes
-    .filter((k) => k in REASON_LABELS)
-    .map((k) => REASON_LABELS[k as keyof typeof REASON_LABELS])
-    .join(" and ");
-  // A kept value chain is the registered one, whatever an older visit said.
+  // Registration up: the certificate or licence; down: a reason (2026-12-25, as the web).
+  const RANK: Record<string, number> = { informal: 0, semi_formal: 1, formal: 2 };
+  const rankBefore = RANK[String(previous?.registration_status ?? "")];
+  const rankNow = RANK[f.registration_status];
+  const registration =
+    rankBefore === undefined || rankNow === undefined || rankBefore === rankNow
+      ? null
+      : rankNow > rankBefore
+        ? "up"
+        : "down";
+  const why = [
+    ...(registration === "down" ? ["registration status"] : []),
+    ...changes
+      .filter((k) => k in REASON_LABELS)
+      .map((k) => REASON_LABELS[k as keyof typeof REASON_LABELS]),
+  ].join(" and ");
   useEffect(() => {
     if (!chainKept) return;
     setF((prev) =>
@@ -435,6 +449,10 @@ function VisitForm({
           : "Pathways 2A and 2B are for an Additional or Improved enterprise";
     if (ctx && !agro && f.value_chain_functions.length > 1 && f.employment_profile !== "improved")
       found.value_chain_functions = "A New, Re-entry or Additional enterprise has one value chain function";
+    if (f.registration_status === "formal" && !/^\d{10}$/.test(f.tin_number.trim()))
+      found.tin_number = f.tin_number.trim()
+        ? "The TIN must be exactly 10 digits"
+        : "TIN Number is required when registration status is 'Formal'";
     if (agro && f.registration_status && f.registration_status !== "formal")
       found.registration_status = "An agro-dealer must be a Formal enterprise";
     if (why && !f.change_reason.trim()) found.change_reason = `Say why the ${why} changed`;
@@ -524,6 +542,7 @@ function VisitForm({
       enterprise_status: text(f.enterprise_status),
       status_reason: STOPPED.includes(f.enterprise_status) ? text(f.status_reason) : null,
       registration_status: text(f.registration_status),
+      tin_number: f.registration_status === "formal" ? text(f.tin_number) : null,
       enterprise_size: text(f.enterprise_size),
       rayee_pathway: text(f.rayee_pathway),
       employment_profile: text(f.employment_profile),
@@ -721,13 +740,8 @@ function VisitForm({
       <FormStep index={0}>
         <FormCard
           title={name || "Enterprise visit"}
-          hint={
-            prefill
-              ? prefill.source === "follow_up"
-                ? `Filled in from the last visit${prefill.period_label ? ` (${prefill.period_label})` : ""}: check each answer.`
-                : "Filled in from the enterprise's registration: check each answer."
-              : "Figures for the period, as the owner reports them or the records show."
-          }
+          // No "Filled in from…" line (the user, 2026-12-25).
+          hint={prefill ? undefined : "Figures for the period, as the owner reports them or the records show."}
         >
           <DateField
             label="Period start"
@@ -766,6 +780,14 @@ function VisitForm({
             </Text>
           ) : null}
           {pick("registration_status", "Registration status", registrations)}
+          {f.registration_status === "formal"
+            ? box("tin_number", "TIN Number", { required: true, keyboardType: "number-pad", maxLength: 10 })
+            : null}
+          {registration === "up" ? (
+            <Text style={styles.note}>
+              Attach the certificate or licence on the enterprise's Attachments tab (on the web).
+            </Text>
+          ) : null}
           {pick("enterprise_size", "Enterprise size", sizes, true)}
           {yesNo("improved_business_plan", "Has an improved business plan?")}
           {pick("rayee_pathway", "RAYEE II current pathway", pathways, true)}
@@ -774,18 +796,35 @@ function VisitForm({
       </FormStep>
       <FormStep index={1}>
         <FormCard title="Value chain">
-          {chainKept ? (
+          {/* Filled in and locked; sub business types and functions stay editable. */}
+          {agro ? (
+            many("value_chains", "Value chains it serves", chains)
+          ) : chainKept ? (
             <View>
               <Text style={[styles.label, { marginBottom: 4 }]}>Current value chain</Text>
               <Text style={styles.value}>
                 {registeredChains.map((c) => chains.find((o) => o.value === c)?.label ?? c).join(", ")}
               </Text>
               <Text style={styles.note}>
-                To move to another value chain, set the status to Exited and register the new business.
+                To change it, set the status to Exited and register the new business.
               </Text>
             </View>
           ) : (
-            many("value_chains", agro ? "Value chains it serves" : "Current value chains", chains)
+            <Select
+              label="Current value chain"
+              required
+              value={f.value_chains[0] || undefined}
+              options={chains}
+              onChange={(v) => {
+                // The sub business types belonged to the old value chain.
+                update({
+                  value_chains: [v],
+                  ...(f.value_chains[0] === v ? {} : { sub_business_types: [] }),
+                });
+                live.touch("value_chains");
+              }}
+              error={errors.value_chains}
+            />
           )}
           {many("sub_business_types", "Sub business types", subTypes)}
           {many("value_chain_functions", "Value chain functions", functions)}
@@ -862,7 +901,7 @@ function VisitForm({
               live.touch("contact_participant_id");
             }}
           />
-          {pick("contact_role", "Role of the contact person", roles)}
+          {/* No Role (2026-12-22, as on the web): the contact is the leader or a member. */}
           {box("contact_phone", "Telephone", { required: true, keyboardType: "phone-pad" })}
           {box("contact_email", "Email", { keyboardType: "email-address", maxLength: 255 })}
         </FormCard>

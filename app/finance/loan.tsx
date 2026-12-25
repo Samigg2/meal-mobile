@@ -168,9 +168,12 @@ function LoanForm({
     queryKey: ["finance-providers"],
     queryFn: listProviders,
   });
+  // The Loan tracker is banks and MFIs (the client, 2026-12-25, as the web): a
+  // RUSACCO's loans are recorded from its page on the web, and E-YSLA money
+  // stays in the group's box.
   const providerTypes = useLookupOptions(
     "financial_service_providers.provider_type",
-  );
+  ).filter((o) => ["bank", "microfinance", "mfi"].includes(o.value));
   const [providerType, setProviderType] = useState("");
   const [product, setProduct] = useState<LoanProduct | undefined>(
     initial?.product_type,

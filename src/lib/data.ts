@@ -152,6 +152,24 @@ export const getEnterpriseRoster = (id: string) =>
     { secret: true },
   );
 
+/** An enterprise's hired workers (0142, 0271): wage-seekers it pays who are not members. */
+export type HiredWorker = {
+  id: string;
+  participant_id: string;
+  hired_on: string | null;
+  /** Already working when an existing enterprise was registered: not a job the programme created. */
+  pre_existing: boolean;
+  participants: { full_name: string; participant_id: string; sex: string | null } | null;
+};
+export const getEnterpriseHired = (id: string) =>
+  cachedFetch(`enterprise-hired:${id}`, () => api.get<HiredWorker[]>(`/enterprises/${id}/hired`), { secret: true });
+/** Adds hired workers (online): the enterprise's list is the one place a wage job is kept (2026-12-23). */
+export const addEnterpriseHired = (id: string, participantIds: string[], hiredOn?: string) =>
+  api.post<{ added: number; skipped: number }>(`/enterprises/${id}/hired`, {
+    participant_ids: participantIds,
+    ...(hiredOn ? { hired_on: hiredOn } : {}),
+  });
+
 /** The enterprises a participant belongs to, lead or member (0118), active ones first; kept once opened. */
 export type Membership = {
   id: string;
@@ -394,6 +412,8 @@ export interface ParticipantInput {
   residence_type?: string;
   alternative_phone?: string;
   registration_site?: string;
+  /** The group they will join (backend 0270). */
+  planned_group?: string;
   gps_lat?: number | null;
   gps_lng?: number | null;
   agri_experience?: string;
@@ -867,7 +887,16 @@ export const SAFEGUARDING_TYPES = [
 export type SafeguardingType = (typeof SAFEGUARDING_TYPES)[number]["value"];
 
 export interface SafeguardingInput {
-  case_type: SafeguardingType;
+  /** Worked out by the server from the sub-category when not sent (2026-12-23). */
+  case_type?: SafeguardingType;
+  /** As on the CFRM form: category 5 or 6, then its sub-category. */
+  cfrm_category?: string;
+  cfrm_subcategory?: string;
+  reporting_channel?: string;
+  region?: string;
+  zone?: string;
+  woreda?: string;
+  kebele?: string;
   reported_date: string;
   incident_date?: string;
   description?: string;
@@ -959,6 +988,10 @@ export interface EnterpriseInput {
   member_ids?: string[];
   /** Participants hired at registration who are not members (0142). */
   hired_ids?: string[];
+  /** An existing enterprise's workers who are not participants (backend 0271). */
+  existing_workers_male?: number | null;
+  existing_workers_female?: number | null;
+  existing_workers_youth?: number | null;
   contact_participant_id?: string | null;
   contact_role?: string | null;
   in_eysla?: boolean | null;
@@ -987,6 +1020,8 @@ export interface PerformanceInput {
   enterprise_status?: string | null;
   status_reason?: string | null;
   registration_status?: string | null;
+  /** A Formal enterprise's TIN (backend 0282). */
+  tin_number?: string | null;
   enterprise_size?: string | null;
   improved_business_plan?: boolean | null;
   rayee_pathway?: string | null;
